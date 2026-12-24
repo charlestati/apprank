@@ -569,3 +569,77 @@ describe("metadata write economy", () => {
 		expect(after?.n).toBe((before?.n ?? 0) + 1);
 	});
 });
+
+describe("what a crawl leaves behind for the pairs around it", () => {
+	const pair = {
+		id: 1,
+		interval_hours: 24,
+		keyword_text: "example keyword",
+		locale_code: "fr-FR",
+		storefront_code: "fr",
+		weight: 1,
+	};
+
+	it("lets another due pair go first after a throttle", async () => {
+		// Left at the head of the queue, a search Apple refuses every time was
+		// the only one ever tried, whatever the pause.
+		await insertPair(1, { nextDue: 0 });
+		await env.DB.batch([
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO keyword (id, text, normalized, language) VALUES (2, 'second keyword', 'second keyword', 'fr')"
+			),
+			env.DB.prepare(
+				"INSERT INTO crawl_pair (id, keyword_id, storefront_code, locale_code, tier, ref_count, interval_hours, next_due_at) VALUES (2, 2, 'fr', 'fr-FR', 1, 1, 24, ?)"
+			).bind(Date.now() - 1000),
+		]);
+		stubFetch(() =>
+			Response.json({ resultCount: 0, results: [] }, { status: 403 })
+		);
+		await expect(crawlPair(env, pair, 3)).resolves.toStrictEqual({
+			stored: false,
+			throttled: true,
+		});
+		await expect(pickDuePair(env.DB)).resolves.toMatchObject({ id: 2 });
+	});
+
+	it("says an unreadable answer stored nothing", async () => {
+		await insertPair(1);
+		stubFetch(() => new Response("<html>", { status: 502 }));
+		await expect(crawlPair(env, pair, 3)).resolves.toStrictEqual({
+			stored: false,
+			throttled: false,
+		});
+	});
+
+	it("bursts the cadence when it is the first to see a tracked app's new version", async () => {
+		// The runner crawls before it looks anything up, so by the time the lookup
+		// ran the version was already stored and its burst never fired.
+		await insertPair(1, { interval: 168 });
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM app_metadata_version WHERE app_id = 100"),
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO app (id, current_name, first_seen_at, last_seen_at) VALUES (100, 'Ours', 0, 0)"
+			),
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO tracked_app (user_id, app_id, created_at) VALUES ('admin', 100, 0)"
+			),
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO tracked_keyword (user_id, app_id, keyword_id, created_at) VALUES ('admin', 100, 1, 0)"
+			),
+		]);
+		stubFetch(() => Response.json(fakeSearchResponse(3, 100)));
+		await expect(crawlPair(env, pair, 3)).resolves.toStrictEqual({
+			stored: true,
+			throttled: false,
+		});
+		const row = await env.DB.prepare(
+			"SELECT burst_until, interval_hours FROM crawl_pair WHERE id = 1"
+		).first<{ burst_until: number; interval_hours: number }>();
+		expect(row?.interval_hours).toBe(24);
+		expect(row?.burst_until).toBeGreaterThan(Date.now());
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM tracked_keyword WHERE app_id = 100"),
+			env.DB.prepare("DELETE FROM tracked_app WHERE app_id = 100"),
+		]);
+	});
+});

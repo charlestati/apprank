@@ -13,6 +13,7 @@ import { normalizeApp } from "@apprank/core/normalize/itunes";
 
 import type { Env } from "../env";
 import { GZIP_METADATA, gzip, putArchived } from "../lib/archive";
+import { burstStmt } from "../lib/burst";
 import { recordFetchError, setState, setStateStmt } from "../lib/state";
 import type { Task } from "./types";
 
@@ -282,20 +283,13 @@ export async function lookupPullStep(
 		).bind(napp.id, unit.storefront, date, m.ratingCount, m.ratingAvg),
 	];
 
-	// Metadata change → burst: force daily cadence on all this app's pairs for
-	// 14 days.
 	const isTracked = await env.DB.prepare(
 		"SELECT 1 AS x FROM tracked_app WHERE app_id = ?"
 	)
 		.bind(napp.id)
 		.first();
 	if (!known && isTracked) {
-		stmts.push(
-			env.DB.prepare(
-				`UPDATE crawl_pair SET burst_until = ?, interval_hours = 24
-         WHERE ref_count > 0 AND keyword_id IN (SELECT keyword_id FROM tracked_keyword WHERE app_id = ?)`
-			).bind(now + 14 * 24 * 3_600_000, napp.id)
-		);
+		stmts.push(burstStmt(env.DB, napp.id, now));
 	}
 	// Archive before recording, as the crawl and chart paths do. R2 is the
 	// rebuild source and D1 the view, so the safe order is the one that can only

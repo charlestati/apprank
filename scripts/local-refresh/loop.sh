@@ -21,7 +21,9 @@ while true; do
   # previous cycle still holds the port) are exactly what the next interval is
   # for; the code is logged so a run of them is visible.
   "$ROOT/scripts/local-refresh/refresh.sh"
-  echo "$(date -u +%FT%TZ) cycle exit=$?, sleeping ${INTERVAL}s" >>"$LOG_DIR/loop.log"
+  # Read before anything else runs: `$(date)` in the line below resets `$?`.
+  status=$?
+  echo "$(date -u +%FT%TZ) cycle exit=$status, sleeping ${INTERVAL}s" >>"$LOG_DIR/loop.log"
   # `sleep` as a foreground command defers signal handling until it returns, so
   # a plain TERM sat queued for up to an hour and the loop looked unkillable.
   # Backgrounding it lets the trap fire immediately.

@@ -20,7 +20,11 @@ import {
 import type { Env } from "../env";
 import { COLLECTOR_VERSION } from "../env";
 import { GZIP_METADATA, gzip, putArchived, tryPut } from "../lib/archive";
+import { burstStmt } from "../lib/burst";
 import { recordFetchError } from "../lib/state";
+
+/** How long a pair that met a throttle, or a passing fault, stands aside. */
+export const CRAWL_RETRY_MS = 30 * 60_000;
 
 export interface DuePair {
 	id: number;
@@ -90,12 +94,17 @@ function nextDue(intervalHours: number, windowStartHour: number): number {
  * observation is the one loss no later run can repair, and Apple will not serve
  * that page again. See lib/archive for how the two writes differ.
  */
-/** Returns true when the fetch was throttled (caller backs off). */
+/**
+ * `throttled` tells the caller to back off. `stored` says whether an
+ * observation landed: a refused, unreadable or unarchivable answer returns
+ * normally, because the loop must go on, and a caller that counted that as a
+ * crawl reported a day with no ranks as a success.
+ */
 export async function crawlPair(
 	env: Env,
 	pair: DuePair,
 	windowStartHour: number
-): Promise<{ throttled: boolean }> {
+): Promise<{ stored: boolean; throttled: boolean }> {
 	const url = searchUrl(
 		pair.keyword_text,
 		pair.storefront_code,
@@ -116,7 +125,12 @@ export async function crawlPair(
 			r2Key: archived ? key : undefined,
 			responseMs: outcome.responseMs,
 		});
-		return { throttled: true };
+		// Behind the other due pairs once the pause ends. Left first in line, a
+		// search Apple refuses every time would be the only one ever tried.
+		await env.DB.prepare("UPDATE crawl_pair SET next_due_at = ? WHERE id = ?")
+			.bind(Date.now() + CRAWL_RETRY_MS, pair.id)
+			.run();
+		return { stored: false, throttled: true };
 	}
 
 	if (outcome.kind === "error" || !validateSearchResponse(outcome.json)) {
@@ -140,7 +154,7 @@ export async function crawlPair(
 		await env.DB.prepare("UPDATE crawl_pair SET next_due_at = ? WHERE id = ?")
 			.bind(nextDue(pair.interval_hours, windowStartHour), pair.id)
 			.run();
-		return { throttled: false };
+		return { stored: false, throttled: false };
 	}
 
 	const { json } = outcome;
@@ -247,6 +261,9 @@ export async function crawlPair(
 				m.contentHash
 			)
 		);
+		if (trackedIds.has(napp.id)) {
+			stmts.push(burstStmt(env.DB, napp.id, now));
+		}
 	}
 
 	// Archive before recording. R2 is the source of truth and D1 the view, so an
@@ -289,7 +306,7 @@ export async function crawlPair(
 		await env.DB.prepare("UPDATE crawl_pair SET next_due_at = ? WHERE id = ?")
 			.bind(nextDue(pair.interval_hours, windowStartHour), pair.id)
 			.run();
-		return { throttled: false };
+		return { stored: false, throttled: false };
 	}
 
 	stmts.push(
@@ -360,5 +377,5 @@ export async function crawlPair(
 	}
 	await env.DB.batch(stmts);
 
-	return { throttled: false };
+	return { stored: true, throttled: false };
 }

@@ -369,6 +369,34 @@ describe("SchedulerDO work loop", () => {
 		expect(row?.next_due_at).toBeLessThan(Date.now() + 2 * 3_600_000);
 	});
 
+	it("sets a pair aside when a manual crawl throws, so the next call reaches another", async () => {
+		// The runner calls this until nothing is due. Thrown on to it, the same
+		// pair came back every time and the whole day stopped behind it.
+		const name = "crawl-now-throw";
+		await reset(name);
+		await seedDuePair();
+		vi.stubGlobal("fetch", () => Promise.reject(new Error("connection reset")));
+		await expect(stub(name).crawlNow()).resolves.toMatchObject({
+			pairId: 1,
+			retry: true,
+			stored: false,
+			throttled: false,
+		});
+		await expect(stub(name).crawlNow()).resolves.toStrictEqual({ empty: true });
+		const row = await env.DB.prepare(
+			"SELECT next_due_at FROM crawl_pair WHERE id = 1"
+		).first<{ next_due_at: number }>();
+		// Within the cycle, not tomorrow: a blip must not cost the pair its day.
+		expect(row?.next_due_at).toBeLessThan(Date.now() + 10 * 60_000);
+		const err = await env.DB.prepare(
+			"SELECT error_class, params FROM fetch_error ORDER BY id DESC LIMIT 1"
+		).first();
+		expect(err).toStrictEqual({
+			error_class: "task_threw",
+			params: "example keyword|fr|fr-FR",
+		});
+	});
+
 	it("stops scheduling once the queue drains and nothing is due", async () => {
 		const name = "drain";
 		await reset(name);
@@ -440,6 +468,33 @@ describe("SchedulerDO during an Apple Ads refusal", () => {
 		await expect(queueOf(name)).resolves.toHaveLength(1);
 		const alarm = await alarmOf(name);
 		expect(alarm).toBeGreaterThanOrEqual(until);
+	});
+
+	it("crawls a due pair while the Ads tasks wait", async () => {
+		// Up to a day of refusal used to be up to a day with no ranks.
+		const name = "ads-refused-crawl";
+		await reset(name);
+		await seedDuePair();
+		const until = Date.now() + 3_600_000;
+		await env.DB.prepare(
+			"INSERT INTO collector_state (key, value, updated_at) VALUES ('ads:refused_until', ?, ?)"
+		)
+			.bind(String(until), Date.now())
+			.run();
+		stubFetch(() => Response.json(fakeSearchResponse(3)));
+		await stub(name).enqueue([
+			{ queue: [ADS_UNIT], type: "ads_pull", weekStart: "2026-08-23" } as Task,
+		]);
+
+		await runDurableObjectAlarm(stub(name));
+
+		const row = await env.DB.prepare(
+			"SELECT COUNT(*) AS n FROM ranking WHERE pair_id = 1"
+		).first<{ n: number }>();
+		expect(row?.n).toBe(1);
+		// Another pair may be due behind it, so this tick does not park.
+		await expect(alarmOf(name)).resolves.toBeLessThan(until);
+		await expect(queueOf(name)).resolves.toHaveLength(1);
 	});
 
 	it("keeps ticking at pace when something other than Ads is queued", async () => {

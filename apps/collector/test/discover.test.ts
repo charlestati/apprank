@@ -104,6 +104,11 @@ describe(pickCandidates, () => {
 		expect(isVariantOf("météo locale gratuite", "météo locale")).toBeTruthy();
 	});
 
+	it("finds the shared word in a script written without spaces", () => {
+		expect(isVariantOf("单词游戏大全", "单词游戏")).toBeTruthy();
+		expect(isVariantOf("天气预报", "单词游戏")).toBeFalsy();
+	});
+
 	it("drops the low-relevance tail rather than filling the inbox with it", () => {
 		// Apple answers one seed with up to ~75 associations, most of them another
 		// category entirely. A queue nobody opens is worse than an empty one.

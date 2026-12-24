@@ -17,8 +17,8 @@
 #   0  everything due was collected and verify passed
 #   1  verify found an inconsistency, or the cycle could not start
 #   2  verify could not read the database, so nothing was checked
-#   3  verify passed, but the cycle was throttled or stopped with work still
-#      due. On GitHub Actions there is one cron a day, so this red run is the
+#   3  verify passed, but the cycle was throttled, stopped with work still due,
+#      or lost a unit it did reach (a refused search, a failed fan-out). On GitHub Actions there is one cron a day, so this red run is the
 #      alert that a day went partly uncollected; loop.sh logs it and tries
 #      again an interval later.
 #   4  the port was held: another cycle is still running, and this one
@@ -177,7 +177,10 @@ fi
 # waiting on them and was killed by the workflow timeout with the step queue
 # still draining. Short enough that a stall is cheap, long enough that a slow
 # answer is not mistaken for one; MAX_MISSES still ends a wedged session.
-REQUEST_TIMEOUT="${APPRANK_REFRESH_REQUEST_TIMEOUT:-60}"
+#
+# Above the collector's own 60s limit on one Apple request, so that a hung
+# search comes back as an answer naming its pair rather than as silence.
+REQUEST_TIMEOUT="${APPRANK_REFRESH_REQUEST_TIMEOUT:-75}"
 # The two calls that are not one paced fetch, and must not inherit that
 # ceiling. The warm-up opens the remote-binding session cold, and the daily
 # fan-out recomputes cadence and difficulty across every tracked pair before it
@@ -221,46 +224,75 @@ done
 
 crawled=0
 throttled=0
-misses=0
+units=0
 # Whether the cycle ended with work it knows it left behind: a crawl loop that
 # stopped before D1 said nothing was due, or a step queue that was not drained.
 incomplete=1
-for _ in $(seq 1 "$MAX_UNITS"); do
-  r="$(post crawl)"
-  case "$r" in
-    *'"empty":true'*) incomplete=0; say "drained after $crawled pair(s)"; break ;;
-    *'"throttled":true'*)
-      throttled=1
-      say "THROTTLED, stopping this cycle: $(redact "$r")"
-      break ;;
-    *'"empty":false'*)
-      crawled=$((crawled + 1))
-      # A crawl that worked clears the miss count: only *consecutive* stalls
-      # mean the session is wedged. Without this, two unrelated timeouts half an
-      # hour apart abandon a window that was collecting fine.
-      misses=0
-      # The pair id, never the keyword (see redact), because an id means nothing
-      # without the database.
-      say "crawled pair $(printf '%s' "$r" | sed -n 's/.*"pairId":\([0-9]*\).*/\1/p')"
-      sleep "$SPACING" ;;
-    "")
-      # An empty body is a timeout, not an answer. `wrangler dev` occasionally
-      # stalls a request for the full --max-time; retry rather than give up on
-      # a window that cannot be collected later.
-      misses=$((misses + 1))
-      say "empty response (miss $misses of $MAX_MISSES)"
-      [ "$misses" -ge "$MAX_MISSES" ] && { say "stopping after $misses consecutive empty responses"; break; }
-      sleep "$SPACING" ;;
-    *)
-      # A 500, most often D1 failing behind the binding. Treated like a timeout:
-      # a transient one clears on retry, and a genuine bug still stops the loop
-      # after MAX_MISSES in a row, with its message in the log each time.
-      misses=$((misses + 1))
-      say "error response (miss $misses of $MAX_MISSES): $(headline "$r")"
-      [ "$misses" -ge "$MAX_MISSES" ] && { say "stopping after $misses consecutive failed requests"; break; }
-      sleep "$ERROR_PAUSE" ;;
-  esac
-done
+# Pairs whose crawl stored nothing, each id between spaces. A later pass that
+# collects one takes it off; whatever is left at the end is a rank lost today,
+# however smoothly the loop went on past it.
+failed_pairs=" "
+crawl_due() {
+  local misses=0 r pair
+  incomplete=1
+  while [ "$units" -lt "$MAX_UNITS" ]; do
+    units=$((units + 1))
+    r="$(post crawl)"
+    # The pair id, never the keyword (see redact), because an id means nothing
+    # without the database.
+    pair="$(printf '%s' "$r" | sed -n 's/.*"pairId":\([0-9]*\).*/\1/p')"
+    case "$r" in
+      *'"empty":true'*) incomplete=0; say "drained after $crawled pair(s)"; return ;;
+      *'"throttled":true'*)
+        throttled=1
+        say "THROTTLED, stopping this cycle: $(redact "$r")"
+        return ;;
+      *'"stored":false'*)
+        failed_pairs="${failed_pairs/ $pair / }$pair "
+        case "$r" in
+          *'"retry":true'*)
+            # The crawl threw and the collector put the pair aside for a few
+            # minutes. One is a bad pair or a blip; a run of them, each a
+            # different pair, is a wedged session.
+            misses=$((misses + 1))
+            say "crawl of pair $pair threw (miss $misses of $MAX_MISSES)"
+            [ "$misses" -ge "$MAX_MISSES" ] && { say "stopping after $misses consecutive failed requests"; return; }
+            sleep "$ERROR_PAUSE" ;;
+          *)
+            misses=0
+            say "pair $pair stored nothing, see fetch_error"
+            sleep "$SPACING" ;;
+        esac ;;
+      *'"empty":false'*)
+        crawled=$((crawled + 1))
+        failed_pairs="${failed_pairs/ $pair / }"
+        # A crawl that worked clears the miss count: only *consecutive* stalls
+        # mean the session is wedged. Without this, two unrelated timeouts half
+        # an hour apart abandon a window that was collecting fine.
+        misses=0
+        say "crawled pair $pair"
+        sleep "$SPACING" ;;
+      "")
+        # An empty body is a timeout, not an answer. `wrangler dev` occasionally
+        # stalls a request for the full --max-time; retry rather than give up on
+        # a window that cannot be collected later.
+        misses=$((misses + 1))
+        say "empty response (miss $misses of $MAX_MISSES)"
+        [ "$misses" -ge "$MAX_MISSES" ] && { say "stopping after $misses consecutive empty responses"; return; }
+        sleep "$SPACING" ;;
+      *)
+        # A 500, most often D1 failing behind the binding. Treated like a
+        # timeout: a transient one clears on retry, and a genuine bug still
+        # stops the loop after MAX_MISSES in a row, with its message in the log
+        # each time.
+        misses=$((misses + 1))
+        say "error response (miss $misses of $MAX_MISSES): $(headline "$r")"
+        [ "$misses" -ge "$MAX_MISSES" ] && { say "stopping after $misses consecutive failed requests"; return; }
+        sleep "$ERROR_PAUSE" ;;
+    esac
+  done
+}
+crawl_due
 
 # App-level pulls: metadata lookup, ratings, reviews, charts, compaction, ASC.
 #
@@ -277,6 +309,7 @@ done
 # with a D1 write, so it is the request most likely to catch an outage, and a
 # retry is safe: every pull it queues writes on a per-day key, so the worst a
 # duplicate task costs is the fetches, never a second row.
+daily_failed=0
 DAILY_MARKER="$STATE_DIR/daily-$(date -u +%F).done"
 if [ "$throttled" -eq 0 ] && [ ! -f "$DAILY_MARKER" ]; then
   tries=0
@@ -287,6 +320,9 @@ if [ "$throttled" -eq 0 ] && [ ! -f "$DAILY_MARKER" ]; then
     esac
     tries=$((tries + 1))
     if [ "$tries" -ge "$MAX_MISSES" ]; then
+      # Nothing was queued, so the drain below finds an empty queue and would
+      # call the day complete without its ratings, reviews and charts.
+      daily_failed=1
       say "daily fan-out failed $tries times, will retry next cycle: $(headline "${d:-<empty response>}")"
       break
     fi
@@ -300,6 +336,7 @@ fi
 # The queue persists in .wrangler/state and the next cycle picks it up.
 steps=0
 step_fails=0
+lost_units=0
 [ "$throttled" -eq 1 ] && say "skipping the step drain: throttled"
 # The queue dies with this dev session on a runner, so a drain that stops short
 # leaves units nobody will fetch today.
@@ -329,13 +366,30 @@ for _ in $(seq 1 "$MAX_STEPS"); do
       # A step that records a fetch_error still returns and still advances the
       # queue, so one bad unit must not end the drain, only a run of them.
       steps=$((steps + 1)); step_fails=$((step_fails + 1))
+      # These classes consume the unit: nothing will fetch it again today. A
+      # throw is retried by the queue, and the rest are findings about Apple.
+      case "$r" in
+        *'"errorClass":"http_error"'*|*'"errorClass":"invalid_body"'*|*'"errorClass":"pull_abandoned"'*)
+          lost_units=$((lost_units + 1)) ;;
+      esac
       say "step (recorded an error): $(redact "$r")"
       [ "$step_fails" -ge 4 ] && { say "stopping drain after $step_fails failing steps"; break; }
       sleep "$STEP_SPACING" ;;
   esac
 done
 
+# A pair that threw was set aside for a few minutes, which the step drain has
+# usually outlasted. This is its last chance today.
+if [ "$throttled" -eq 0 ] && [ "$failed_pairs" != " " ]; then
+  say "second pass for the pairs that failed:$failed_pairs"
+  crawl_due
+fi
+
 [ "$throttled" -eq 0 ] && [ "$drained" -eq 0 ] && incomplete=1
+if [ "$failed_pairs" != " " ] || [ "$daily_failed" -eq 1 ] || [ "$lost_units" -gt 0 ]; then
+  incomplete=1
+  say "LOST TODAY: pairs:${failed_pairs}daily_failed=$daily_failed step_units=$lost_units"
+fi
 say "crawled=$crawled throttled=$throttled steps=$steps incomplete=$incomplete"
 printf '%s crawled=%s throttled=%s steps=%s incomplete=%s\n' "$(date -u +%FT%TZ)" "$crawled" "$throttled" "$steps" "$incomplete" \
   >>"$STATE_DIR/cycles.tsv"
@@ -359,7 +413,7 @@ find "$LOG_DIR" -name 'wrangler-*.log' -mtime +1 -delete 2>/dev/null
 # that the day's ranks were gone (invariant 1).
 status="$verify_status"
 if [ "$status" -eq 0 ] && { [ "$throttled" -eq 1 ] || [ "$incomplete" -eq 1 ]; }; then
-  say "INCOMPLETE: throttled=$throttled, work left due=$incomplete; exiting 3"
+  say "INCOMPLETE: throttled=$throttled, work left or lost=$incomplete; exiting 3"
   status=3
 fi
 say "=== cycle end ==="

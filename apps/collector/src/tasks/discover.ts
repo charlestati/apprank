@@ -51,9 +51,22 @@ interface Candidate {
 	relevance: number;
 }
 
-/** Words worth matching on. Shorter tokens are digits and articles. */
+// Scripts written without spaces, where a "word" between separators is a whole
+// phrase and two characters are already a word.
+const UNSPACED =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** Words worth matching on. Shorter tokens are digits, articles and particles. */
 function tokens(term: string): string[] {
-	return term.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+	return term.split(/[^\p{L}\p{M}\p{N}]+/u).flatMap((word) => {
+		if (UNSPACED.test(word)) {
+			return [...segmenter.segment(word)]
+				.map((s) => s.segment)
+				.filter((s) => s.length > 1);
+		}
+		return word.length > 2 ? [word] : [];
+	});
 }
 
 /**

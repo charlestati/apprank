@@ -245,3 +245,85 @@ test("a config written before WORK_LOOP is refused before anything is fetched", 
 	assert.equal(status, 1);
 	assert.deepEqual(calls, []);
 });
+
+const failedCrawl = (pairId, over) => ({
+	empty: false,
+	pairId,
+	stored: false,
+	throttled: false,
+	...over,
+});
+
+test("a crawl that stored nothing is not a collected pair", () => {
+	const { log, status } = run({ crawl: [crawled(1), failedCrawl(2)] });
+	assert.equal(status, 3);
+	assert.match(log, /crawled=1 /u);
+	assert.match(log, /LOST TODAY: pairs: 2 /u);
+});
+
+test("a pair that threw does not stop the ones behind it, and gets a second pass", () => {
+	const { calls, log, status } = run({
+		crawl: [
+			failedCrawl(1, { retry: true }),
+			crawled(2),
+			{ empty: true },
+			crawled(1),
+		],
+		step: [step()],
+	});
+	assert.equal(status, 0);
+	assert.match(log, /crawled=2 /u);
+	assert.equal(calls.lastIndexOf("crawl") > calls.lastIndexOf("step"), true);
+});
+
+test("a run of pairs that throw still ends a wedged session", () => {
+	const wedged = [1, 2, 3, 4, 5].map((id) => failedCrawl(id, { retry: true }));
+	const { calls, status } = run({ crawl: wedged });
+	assert.equal(status, 3);
+	assert.equal(calls.indexOf("daily"), 4);
+});
+
+test("a fan-out that never queued anything fails the cycle", () => {
+	const { status } = run({
+		crawl: [crawled(1)],
+		daily: ["boom", "boom", "boom"],
+	});
+	assert.equal(status, 3);
+});
+
+test("a step that lost its unit fails the cycle, one that found something does not", () => {
+	const recorded = (errorClass) =>
+		step({ errors: [{ endpoint: "lookup", errorClass }], ok: false });
+	assert.equal(run({ step: [recorded("http_error"), step()] }).status, 3);
+	assert.equal(run({ step: [recorded("app_not_in_storefront")] }).status, 0);
+	assert.equal(run({ step: [recorded("task_threw"), step()] }).status, 0);
+});
+
+test("the supervisor logs the code the cycle ended with", () => {
+	const root = mkdtempSync(path.join(tmpdir(), "local-refresh-loop-"));
+	const scripts = path.join(root, "scripts", "local-refresh");
+	mkdirSync(scripts, { recursive: true });
+	copyFileSync(
+		path.join(import.meta.dirname, "loop.sh"),
+		path.join(scripts, "loop.sh")
+	);
+	bin(scripts, "refresh.sh", "#!/bin/sh\nexit 3\n");
+	// Ends the loop after one cycle: the trap answers the TERM.
+	const tools = path.join(root, "bin");
+	mkdirSync(tools);
+	bin(tools, "sleep", "#!/bin/sh\nkill -TERM $PPID\n");
+	const logs = path.join(root, "logs");
+	spawnSync("bash", [path.join(scripts, "loop.sh")], {
+		env: {
+			...process.env,
+			APPRANK_LOG_DIR: logs,
+			PATH: `${tools}:${process.env.PATH}`,
+		},
+		stdio: "ignore",
+		timeout: 10_000,
+	});
+	assert.match(
+		readFileSync(path.join(logs, "loop.log"), "utf-8"),
+		/cycle exit=3,/u
+	);
+});

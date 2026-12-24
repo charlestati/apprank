@@ -11,6 +11,11 @@ export interface AscCredentials {
 
 const API_BASE = "https://api.appstoreconnect.apple.com";
 
+// One alarm drives all collection, so a connection Apple never answers would
+// hold everything behind it. The download covers the whole body.
+const REQUEST_TIMEOUT_MS = 60_000;
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+
 /** ASC tokens are capped at 20 minutes; mint fresh per batch of calls. */
 export async function mintAscToken(creds: AscCredentials): Promise<string> {
 	const key = await importP8(creds.privateKeyPem);
@@ -87,7 +92,10 @@ export class AscClient {
 		const out: AscResource<A>[] = [];
 		let next: string | undefined = url;
 		while (next) {
-			const res = await fetch(next, { headers: await this.#headers() });
+			const res = await fetch(next, {
+				headers: await this.#headers(),
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			});
 			if (!res.ok) {
 				throw new AscApiError(res.status, await res.text(), next);
 			}
@@ -118,6 +126,7 @@ export class AscClient {
 			}),
 			headers: await this.#headers(),
 			method: "POST",
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 		if (!res.ok) {
 			throw new AscApiError(
@@ -163,9 +172,18 @@ export class AscClient {
 /** Download a segment (gzip TSV) as a stream, suitable for R2 put without buffering. */
 export async function downloadSegment(segmentUrl: string): Promise<Response> {
 	// Segment URLs are pre-signed; no auth header.
-	const res = await fetch(segmentUrl);
+	const res = await fetch(segmentUrl, {
+		signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+	});
 	if (!res.ok || !res.body) {
-		throw new AscApiError(res.status, "segment download failed", segmentUrl);
+		// The query string is the signature: this message is stored and shown on
+		// the health page, and whoever read it could download the report.
+		const { origin, pathname } = new URL(segmentUrl);
+		throw new AscApiError(
+			res.status,
+			"segment download failed",
+			`${origin}${pathname}`
+		);
 	}
 	return res;
 }

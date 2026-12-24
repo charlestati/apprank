@@ -754,7 +754,7 @@ describe("ads weekly pulls", () => {
 	});
 
 	it("still pulls once the published week moves on", async () => {
-		await setState(env.DB, "ads:pulled:fr:GAMES", "1999-01-03");
+		await setState(env.DB, "ads:pulled:fr:HEALTH_FITNESS", "1999-01-03");
 		await runCron("0 3 * * *", { ADS_CLIENT_ID: "x" });
 		const queued = await drainQueue();
 		expect(queued.find((t) => t.type === "ads_pull")).toBeDefined();

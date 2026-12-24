@@ -12,6 +12,9 @@ export interface AdsCredentials {
 }
 
 const TOKEN_URL = "https://appleid.apple.com/auth/oauth2/token";
+// One alarm drives all collection: a connection Apple never answers would hold
+// everything behind it.
+const REQUEST_TIMEOUT_MS = 60_000;
 const API_BASE = "https://api.ads.apple.com";
 
 /** Client secret JWT: exp must stay under 180 days; we mint short-lived ones. */
@@ -53,6 +56,7 @@ export async function fetchAdsAccessToken(
 		body,
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		method: "POST",
+		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 	if (!res.ok) {
 		throw new Error(
@@ -309,6 +313,7 @@ export class AdsClient {
 				body: JSON.stringify(body),
 				headers: await this.#headers(),
 				method: "POST",
+				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			}
 		);
 		const rateLimit = readRateLimit(res.headers);
@@ -383,6 +388,7 @@ export class AdsClient {
 			body: JSON.stringify(body),
 			headers: await this.#headers(),
 			method: "POST",
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 		const rateLimit = readRateLimit(res.headers);
 		const refused = rateLimitGuard(res, rateLimit);
@@ -425,6 +431,7 @@ export class AdsClient {
 		const token = await fetchAdsAccessToken(creds);
 		const res = await fetch(`${API_BASE}/v1/acls`, {
 			headers: { Authorization: `Bearer ${token.accessToken}` },
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 		});
 		if (!res.ok) {
 			const body = await res.text();

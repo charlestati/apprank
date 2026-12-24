@@ -19,7 +19,7 @@ import {
 	TERM_CHUNK,
 } from "./tasks/ads";
 import { ascPollStep, ascFetchInstanceStep } from "./tasks/asc";
-import { pickDuePair, crawlPair } from "./tasks/crawl";
+import { CRAWL_RETRY_MS, pickDuePair, crawlPair } from "./tasks/crawl";
 import type { DuePair } from "./tasks/crawl";
 import { adsDiscoverStep } from "./tasks/discover";
 import {
@@ -47,7 +47,11 @@ import type { Task } from "./tasks/types";
  * step is idempotent, and we deliberately never call deleteAlarm().
  */
 /** How soon a crawl that failed for a transient reason is due again. */
-const CRAWL_RETRY_MS = 30 * 60_000;
+/**
+ * The same wait for a pair whose manually driven crawl threw. Shorter, because
+ * the runner has one cycle a day and makes a second pass before it ends.
+ */
+const MANUAL_RETRY_MS = 5 * 60_000;
 
 /**
  * Whether a step died because this Durable Object went away underneath it.
@@ -461,10 +465,23 @@ export class SchedulerDO extends DurableObject<Env> {
 	 * indistinguishable from the scheduler's own.
 	 *
 	 * Pace it from the caller. Nothing here relaxes invariant 4.
+	 *
+	 * A crawl that throws is recorded and its pair stands aside for a few
+	 * minutes. Thrown on to the caller instead, the pair stayed the most overdue
+	 * one, so every retry picked it again and the runner gave up with everything
+	 * behind it uncollected, that day and each day after.
 	 */
 	async crawlNow(): Promise<
 		| { empty: true }
-		| { empty: false; pairId: number; keyword: string; throttled: boolean }
+		| {
+				empty: false;
+				pairId: number;
+				keyword: string;
+				stored: boolean;
+				throttled: boolean;
+				/** The crawl threw, so the pair is due again within minutes. */
+				retry?: true;
+		  }
 	> {
 		const pair = await pickDuePair(this.env.DB);
 		if (!pair) {
@@ -472,16 +489,22 @@ export class SchedulerDO extends DurableObject<Env> {
 		}
 		const windowStartHour =
 			(await getStateJson<number>(this.env.DB, "tier1_window_start_hour")) ?? 3;
-		const { throttled } = await crawlPair(this.env, pair, windowStartHour);
-		if (throttled) {
-			await this.#recordThrottle("admin");
-		}
-		return {
+		const about = {
 			empty: false,
 			keyword: pair.keyword_text,
 			pairId: pair.id,
-			throttled,
-		};
+		} as const;
+		let outcome: { stored: boolean; throttled: boolean };
+		try {
+			outcome = await crawlPair(this.env, pair, windowStartHour);
+		} catch (error) {
+			await this.#crawlThrew(pair, error, Date.now() + MANUAL_RETRY_MS);
+			return { ...about, retry: true, stored: false, throttled: false };
+		}
+		if (outcome.throttled) {
+			await this.#recordThrottle("admin");
+		}
+		return { ...about, ...outcome };
 	}
 
 	/**
@@ -492,8 +515,16 @@ export class SchedulerDO extends DurableObject<Env> {
 	 * that pair's rank for the day, which cannot be backfilled. Those come round
 	 * again soon, and the overdue ordering in pickDuePair still lets every other
 	 * due pair go first.
+	 *
+	 * `retryAt` overrides that choice for a caller that knows when it will next
+	 * look: the runner meets D1 blips that say nothing about the pair, and
+	 * tomorrow is too late for all of them.
 	 */
-	async #crawlThrew(pair: DuePair, error: unknown, now: number): Promise<void> {
+	async #crawlThrew(
+		pair: DuePair,
+		error: unknown,
+		retryAt?: number
+	): Promise<void> {
 		const message = error instanceof Error ? error.message : "unknown";
 		const restarted = isRestart(message);
 		await recordFetchError(this.env.DB, {
@@ -511,7 +542,10 @@ export class SchedulerDO extends DurableObject<Env> {
 		await this.env.DB.prepare(
 			"UPDATE crawl_pair SET next_due_at = ? WHERE id = ?"
 		)
-			.bind(now + (transient ? CRAWL_RETRY_MS : 24 * 3_600_000), pair.id)
+			.bind(
+				retryAt ?? Date.now() + (transient ? CRAWL_RETRY_MS : 24 * 3_600_000),
+				pair.id
+			)
 			.run();
 	}
 
@@ -568,7 +602,10 @@ export class SchedulerDO extends DurableObject<Env> {
 		}
 
 		let queue = await this.#loadQueue();
-		const task = this.#nextIdle(queue);
+		// Ads tasks waiting out a refusal are not work, and must not stand between
+		// a due pair and the one day its rank can be recorded.
+		const adsWait = await this.#adsWaitMs(queue);
+		const task = adsWait > 0 ? undefined : this.#nextIdle(queue);
 		let didWork = false;
 
 		if (task) {
@@ -585,11 +622,11 @@ export class SchedulerDO extends DurableObject<Env> {
 				this.#running.delete(task.id);
 			}
 			queue = await this.#settle(task.id, followUps);
-		} else if (queue.length === 0) {
+		} else if (queue.length === 0 || adsWait > 0) {
 			// (A queue whose every task a manual step is running is not an empty
 			// one: crawling beside it would be a second fetch in the same tick.)
 			//
-			// No queued tasks: one Tier-1 keyword crawl if a pair is due, and only
+			// Nothing queued can run: one Tier-1 keyword crawl if a pair is due, and only
 			// where the public endpoints are reachable at all.
 			const windowStartHour =
 				(await getStateJson<number>(this.env.DB, "tier1_window_start_hour")) ??
@@ -610,7 +647,7 @@ export class SchedulerDO extends DurableObject<Env> {
 						? this.#recordThrottle("loop")
 						: this.#countLoopFetch());
 				} catch (error) {
-					await this.#crawlThrew(pair, error, now);
+					await this.#crawlThrew(pair, error);
 				}
 			}
 		}
@@ -627,7 +664,8 @@ export class SchedulerDO extends DurableObject<Env> {
 			const delay =
 				fresh.pauseUntil > Date.now()
 					? fresh.pauseUntil - Date.now() + 1000
-					: Math.max(tickMs(fresh), await this.#adsWaitMs(queue));
+					: // A crawl may have another pair behind it; only an idle tick parks.
+						Math.max(tickMs(fresh), didWork ? 0 : adsWait);
 			await this.ctx.storage.setAlarm(Date.now() + delay);
 		}
 		// else: drained. The watchdog re-arms when new work appears.

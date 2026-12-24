@@ -427,7 +427,7 @@ describe("App Store Connect client", () => {
 		const calls = stubFetch(() => new Response("gzip-bytes", { status: 200 }));
 		const res = await downloadSegment("https://presigned.example/seg.gz");
 		await expect(res.text()).resolves.toBe("gzip-bytes");
-		expect(calls[0]?.init).toBeUndefined();
+		expect(calls[0]?.init?.headers).toBeUndefined();
 	});
 
 	it("fails loudly when a segment 404s despite being listed", async () => {
@@ -435,6 +435,16 @@ describe("App Store Connect client", () => {
 		await expect(
 			downloadSegment("https://presigned.example/seg.gz")
 		).rejects.toBeInstanceOf(AscApiError);
+	});
+
+	it("keeps the signature out of the error it raises", async () => {
+		// The message is stored in fetch_error and shown on the health page.
+		stubFetch(() => new Response("", { status: 403 }));
+		const failure = await downloadSegment(
+			"https://presigned.example/seg.gz?X-Amz-Signature=secret"
+		).catch(String);
+		expect(failure).toContain("https://presigned.example/seg.gz");
+		expect(failure).not.toContain("secret");
 	});
 });
 
