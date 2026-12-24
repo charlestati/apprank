@@ -42,7 +42,10 @@ export function Hint({ label, className, mark, children }: HintProps) {
 			</Popover.Trigger>
 			<Popover.Portal>
 				<Popover.Positioner className="ui-layer" sideOffset={6}>
-					<Popover.Popup className="tip-popup">{children}</Popover.Popup>
+					{/* A dialog with no title has no name unless given one. */}
+					<Popover.Popup aria-label={label} className="tip-popup">
+						{children}
+					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
 		</Popover.Root>

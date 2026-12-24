@@ -408,6 +408,18 @@ function ReportStatus({
 	return <p className="empty">{message}</p>;
 }
 
+/** A row's move, including the two that have no number. */
+function RowDelta({ row }: { row: KeywordRow }) {
+	return (
+		<Delta
+			change={row.change}
+			daysAgo={row.changeDaysAgo}
+			dropped={row.position === null && row.best !== null}
+			observed={row.points.length > 0}
+		/>
+	);
+}
+
 export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 	const f = useFormat();
 	const t = useT();
@@ -466,6 +478,19 @@ export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 		() => members.filter((r) => !hidden.includes(r.pairId)),
 		[members, hidden]
 	);
+
+	// The axis starts at the first day a drawn keyword was observed, so a release
+	// before it has no place on the chart, and must not be in its key either.
+	const releases = useMemo(() => {
+		const [first] = chartSeries
+			.flatMap((row) => [
+				...row.points.map((p) => p.date),
+				...row.fetchErrors.map((e) => e.date),
+			])
+			.toSorted();
+		const all = report?.metadataChanges ?? [];
+		return first === undefined ? all : all.filter((c) => c.date >= first);
+	}, [chartSeries, report]);
 
 	/**
 	 * Table control: puts a keyword on the chart, or takes it off entirely.
@@ -601,7 +626,7 @@ export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 									describedBy="chart-caption"
 									focusedPairId={focused}
 									focusedMarker={focusedMarker}
-									markers={report.metadataChanges}
+									markers={releases}
 									onFocus={setFocused}
 									series={chartSeries}
 									styleOf={(pairId) => styleIndex.get(pairId) ?? FALLBACK_STYLE}
@@ -675,9 +700,9 @@ export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 								{fmt(t.chartFull, { max: CHART_SERIES })}
 							</p>
 						) : null}
-						{report.metadataChanges.length > 0 ? (
+						{releases.length > 0 ? (
 							<ol className="marker-key">
-								{report.metadataChanges.map((change, i) => (
+								{releases.map((change, i) => (
 									<li key={`${change.date}-${i}`}>
 										{/* A button, like the series legend, so pointing at a
                         release greys the other pins and works from the keyboard
@@ -757,9 +782,8 @@ export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 
 						<div className="table-scroll">
 							<table className="report grid">
-								{/* The ration the fixed layout hands out. Only the keyword
-                    column is left unsized, so every spare pixel goes to the
-                    one cell whose content is unbounded. */}
+								{/* The ration the fixed layout hands out, the keyword's share
+                    the largest. */}
 								<colgroup>
 									<col className="col-keyword" />
 									<col className="col-position" />
@@ -910,10 +934,7 @@ export function KeywordPerformance({ app }: { app: TrackedApp | null }) {
 													</span>
 												</td>
 												<td className="num">
-													<Delta
-														change={row.change}
-														daysAgo={row.changeDaysAgo}
-													/>
+													<RowDelta row={row} />
 												</td>
 												<td>
 													<Meter

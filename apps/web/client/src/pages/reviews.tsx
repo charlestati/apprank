@@ -26,8 +26,8 @@ function tone(rating: number | null): string {
 /**
  * Five stars, filled up to `filled`. Filled and hollow come from the same
  * icon, so the two halves of a rating share a shape and differ only in fill;
- * two different characters did not. The label is the reading, the icons are
- * decoration.
+ * two different characters did not. The label is the reading, as text because a
+ * label on a span with no role may be skipped; the icons are decoration.
  */
 function Stars({
 	filled,
@@ -39,7 +39,8 @@ function Stars({
 	size: number;
 }) {
 	return (
-		<span aria-label={label} className="stars">
+		<span className="stars">
+			<span className="sr-only">{label}</span>
 			{Array.from({ length: 5 }, (_, i) => (
 				<Star
 					aria-hidden="true"

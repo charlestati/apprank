@@ -1,11 +1,11 @@
 import { Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { api } from "../api";
-import type { PromoteKeyword, Suggestion } from "../api";
+import { api, ApiError } from "../api";
+import type { PromoteKeyword, Suggestion, TrackedApp } from "../api";
 import { InfoTip } from "../components/info-tip";
 import { useFormat } from "../format";
-import { useT } from "../i18n";
+import { fmt, useT } from "../i18n";
 
 /**
  * A suggestion the collector wrote, or null when we cannot read it.
@@ -34,13 +34,23 @@ function promotion(s: Suggestion): PromoteKeyword | null {
 	}
 }
 
-export function Suggestions() {
+const NO_APPS: TrackedApp[] = [];
+
+/** What the last answer did, said where a screen reader will hear it. */
+interface Outcome {
+	failed: boolean;
+	text: string;
+}
+
+export function Suggestions({ apps = NO_APPS }: { apps?: TrackedApp[] }) {
 	const f = useFormat();
 	const t = useT();
 	const [rows, setRows] = useState<Suggestion[] | "failed" | null>(null);
 	// A set: two answers can be in flight at once, and a single id let the
 	// first one to settle re-enable the other row's buttons mid-request.
 	const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
+	const [outcome, setOutcome] = useState<Outcome | null>(null);
+	const heading = useRef<HTMLHeadingElement>(null);
 	const release = (id: number) =>
 		setBusy((current) => new Set([...current].filter((held) => held !== id)));
 
@@ -60,17 +70,37 @@ export function Suggestions() {
 	// out of "pending" and a re-fetch would cost a round trip to learn that.
 	// No `finally`: the React compiler cannot lower one, and the two paths want
 	// different things anyway. A row that left the list has no button to re-enable.
-	const answer = async (id: number, status: "accepted" | "dismissed") => {
-		setBusy((current) => new Set([...current, id]));
-		try {
-			await api.answerSuggestion(id, status);
+	const answer = async (
+		id: number,
+		term: string,
+		status: "accepted" | "dismissed"
+	) => {
+		const settle = (text: string) => {
 			setRows((current) =>
 				Array.isArray(current) ? current.filter((s) => s.id !== id) : current
 			);
+			setOutcome({ failed: false, text: fmt(text, { term }) });
+			// The button that had focus goes with its row; without this the
+			// keyboard starts again from the top of the document.
+			heading.current?.focus();
 			release(id);
-		} catch {
-			// Leave the row in place: an answer that did not reach the server must
-			// not look like one that did.
+		};
+		setBusy((current) => new Set([...current, id]));
+		try {
+			await api.answerSuggestion(id, status);
+			settle(
+				status === "accepted" ? t.suggestionTracked : t.suggestionDismissed
+			);
+		} catch (error) {
+			// 404 is "not pending any more": another tab answered it, and a row
+			// kept here could never be cleared.
+			if (error instanceof ApiError && error.status === 404) {
+				settle(t.suggestionGone);
+				return;
+			}
+			// Leave the row in place, and say so: an answer that did not reach the
+			// server must not look like one that did.
+			setOutcome({ failed: true, text: fmt(t.suggestionFailed, { term }) });
 			release(id);
 		}
 	};
@@ -87,15 +117,29 @@ export function Suggestions() {
 		const p = promotion(s);
 		return p ? [{ id: s.id, p }] : [];
 	});
+	// The inbox holds every app's suggestions, whichever one the top bar shows.
+	const severalApps = apps.length > 1;
+	const appName = (id: number) =>
+		apps.find((a) => a.id === id)?.current_name ?? fmt(t.appFallback, { id });
 	const others = rows.filter((s) => promotion(s) === null);
 	return (
 		<>
 			<header className="page-header">
 				<div className="page-title">
-					<h1>{t.suggestions}</h1>
+					<h1 ref={heading} tabIndex={-1}>
+						{t.suggestions}
+					</h1>
 					<InfoTip label={t.suggestions}>{t.suggestionsIntro}</InfoTip>
 				</div>
 			</header>
+			{/* Always present, since a live region added with its text is not read. */}
+			<output
+				className={
+					outcome?.failed ? "answer-note answer-failed" : "answer-note"
+				}
+			>
+				{outcome?.text}
+			</output>
 			{rows.length === 0 && <p className="empty">{t.suggestionsEmpty}</p>}
 			{/* One row per suggestion rather than a card with a sentence: the same
 			    term comes back once per storefront, and as cards that was a page
@@ -108,6 +152,7 @@ export function Suggestions() {
 							<thead>
 								<tr>
 									<th>{t.keyword}</th>
+									{severalApps && <th>{t.app}</th>}
 									<th>
 										{t.suggestedAlongside}
 										<InfoTip label={t.suggestedAlongside}>
@@ -126,6 +171,11 @@ export function Suggestions() {
 									return (
 										<tr key={id}>
 											<td className="suggestion-term">{p.term}</td>
+											{severalApps && (
+												<td className="subtle" data-label={t.app}>
+													{appName(p.appId)}
+												</td>
+											)}
 											<td
 												className="subtle suggestion-seed"
 												data-label={t.suggestedAlongside}
@@ -147,7 +197,11 @@ export function Suggestions() {
 													<button
 														className="button button-small"
 														disabled={busy.has(id)}
-														onClick={() => answer(id, "dismissed")}
+														aria-label={fmt(t.dismissAria, {
+															storefront: f.region(p.storefront),
+															term: p.term,
+														})}
+														onClick={() => answer(id, p.term, "dismissed")}
 														type="button"
 													>
 														<X aria-hidden="true" size={14} />
@@ -158,7 +212,11 @@ export function Suggestions() {
 													<button
 														className="button button-small button-primary"
 														disabled={busy.has(id)}
-														onClick={() => answer(id, "accepted")}
+														aria-label={fmt(t.trackKeywordAria, {
+															storefront: f.region(p.storefront),
+															term: p.term,
+														})}
+														onClick={() => answer(id, p.term, "accepted")}
 														type="button"
 													>
 														<Plus aria-hidden="true" size={14} />

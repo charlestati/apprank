@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Reviews } from "../src/pages/reviews";
 import { deferred, review, settle, stubFetch, trackedApp } from "./harness";
 
+/** The star rows of the review cards, apart from the summary's own. */
+async function reviewStars(): Promise<[Element, ...Element[]]> {
+	await screen.findAllByRole("article");
+	return [...document.querySelectorAll(".review .stars")] as [
+		Element,
+		...Element[],
+	];
+}
+
 describe("Reviews page", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -56,12 +65,12 @@ describe("Reviews page", () => {
 			],
 		});
 		render(<Reviews app={trackedApp} />);
-		await expect(screen.findByLabelText("4 stars")).resolves.toBeDefined();
 		// Icons now, not characters, so the rating is counted by fill rather than
 		// read out of the text. Five are always drawn, so a row keeps its width
-		// whatever the rating, and the label carries the number for a screen
+		// whatever the rating, and hidden text carries the number for a screen
 		// reader.
-		const rated = screen.getByLabelText("4 stars");
+		const [rated] = await reviewStars();
+		expect(rated.textContent).toBe("4 stars");
 		expect(rated.querySelectorAll("svg")).toHaveLength(5);
 		expect(rated.querySelectorAll(".star-on")).toHaveLength(4);
 		expect(screen.getByText("A neutral review body.")).toBeDefined();
@@ -72,7 +81,8 @@ describe("Reviews page", () => {
 			reviews: [review({ id: "review-2", rating: null, title: "No rating" })],
 		});
 		render(<Reviews app={trackedApp} />);
-		const unrated = await screen.findByLabelText("Not rated");
+		const [unrated] = await reviewStars();
+		expect(unrated.textContent).toBe("Not rated");
 		expect(unrated.querySelectorAll("svg")).toHaveLength(5);
 		expect(unrated.querySelectorAll(".star-on")).toHaveLength(0);
 	});
@@ -80,7 +90,8 @@ describe("Reviews page", () => {
 	it("counts one star in the singular", async () => {
 		stubFetch({ reviews: [review({ rating: 1 })] });
 		render(<Reviews app={trackedApp} />);
-		await expect(screen.findByLabelText("1 star")).resolves.toBeDefined();
+		const [rated] = await reviewStars();
+		expect(rated.textContent).toBe("1 star");
 	});
 
 	it("sums up the loaded ratings: the average and a bar per star", async () => {
@@ -96,9 +107,7 @@ describe("Reviews page", () => {
 		const summary = await screen.findByRole("region", {
 			name: /Rating summary/u,
 		});
-		expect(
-			within(summary).getByLabelText("Average 4.0 out of 5")
-		).toBeDefined();
+		expect(within(summary).getByText("Average 4.0 out of 5")).toBeDefined();
 		expect(within(summary).getByText("from 3 rated reviews")).toBeDefined();
 		// Each bar says its count in text, five rows from five stars down.
 		const rows = summary.querySelectorAll(".rating-row");
@@ -131,7 +140,7 @@ describe("Reviews page", () => {
 	it("leaves the summary out when nothing loaded carries a rating", async () => {
 		stubFetch({ reviews: [review({ rating: null })] });
 		render(<Reviews app={trackedApp} />);
-		await screen.findByLabelText("Not rated");
+		await screen.findByText("Not rated");
 		expect(
 			screen.queryByRole("region", { name: /Rating summary/u })
 		).toBeNull();

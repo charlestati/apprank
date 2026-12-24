@@ -608,6 +608,8 @@ h1 {
 	overflow: hidden;
 }
 .seg {
+	/* Inside the button: the control clips its corners, and the ring with them. */
+	outline-offset: -2px;
 	height: 100%;
 	padding: 0 var(--ds-space-200);
 	border: 0;
@@ -1282,23 +1284,17 @@ line.marker-on {
 	stroke: var(--ds-surface-raised);
 	stroke-width: 1;
 }
-/* A second and third keyword outside the top 200 on the same day: hollow
-   squares around the first, as the dots do with rings. */
 .hatch-line {
 	stroke: var(--ds-chart-danger);
 	stroke-width: 2;
 }
-.error-mark {
-	opacity: 0.75;
-}
-
 .series-glyph {
 	width: 20px;
 	height: 8px;
 	flex: none;
 }
 
-/* The key to the rails' marks, under the chart: the square and its frame in
+/* The key to the rails' marks, under the chart: the square in
    the neutral grey, since the colour of a real mark is the keyword's. */
 .rail-key {
 	display: flex;
@@ -1467,6 +1463,18 @@ line.marker-on {
 /* One decision per row: the term, what Apple suggested it alongside, where,
    and the two answers, so a queue scans as a column of choices rather than as
    prose. The actions column never wraps its buttons apart. */
+.answer-note:empty {
+	display: none;
+}
+.answer-note {
+	display: block;
+	margin: 0 0 var(--ds-space-150);
+	color: var(--ds-text-subtle);
+	font: var(--ds-font-body);
+}
+.answer-failed {
+	color: var(--ds-text-danger);
+}
 .suggestion-table {
 	margin-bottom: var(--ds-space-200);
 }
@@ -1588,7 +1596,13 @@ table.grid .col-actions {
    bound to a container that never scrolls simply leaves with the rows. The cap
    is generous enough that a short keyword set never scrolls at all. */
 .table-scroll {
+	/* The containing block of the hidden text inside it. That text is absolutely
+	   positioned, and without this its box escaped the scroller and stretched
+	   the page: 4,000px down a long table, 200px past a phone's edge. */
+	position: relative;
 	overflow: auto;
+	/* The pinned header's height, so a row reached by keyboard lands below it. */
+	scroll-padding-top: 76px;
 	max-height: calc(100dvh - 13rem);
 	/* Only the horizontal axis is contained, so a sideways swipe at the
 	   table's edge cannot turn into the browser's back gesture. Contained
@@ -1652,8 +1666,7 @@ table.grid td {
 
 /* A ration, not an auction. Under auto layout the two meters, being the only
    cells that can grow, took every spare pixel while the keyword itself, the
-   identity of the row, stayed at its text width and truncated first. The
-   keyword column is the one left unsized, so the slack lands there. */
+   identity of the row, stayed at its text width and truncated first. */
 table.report {
 	table-layout: fixed;
 	min-width: 1120px;

@@ -31,6 +31,24 @@ Owner: [collector rules](.claude/rules/collector.md).
       pair, and say so in the answer when a manual step finds an Apple Ads task
       waiting out a refusal instead of answering a bare `ok`.
 
+- [ ] Record a listing that returns to an earlier state (a price promotion that
+      ends, a title test rolled back). `amv_dedupe` is unique on the content
+      hash, so the return stores nothing and the next change is diffed against
+      the wrong version. Do it with the storefront column below: without one,
+      "the latest version" would flip between variants daily.
+- [ ] Drop a pull unit after two throttles instead of abandoning the batch after
+      two per unit, and let a due pair be crawled between them. One storefront
+      refusing six units can pause a `COLLECTION_MODE=all` loop for a day.
+- [ ] Give a throw that will be retried its own absorbed `error_class`. A lookup
+      that times out once and then succeeds is counted as lost today.
+- [ ] Skip a queued pull unit whose marker already says today, so a batch left
+      over from yesterday and today's fresh one do not both fetch it.
+- [ ] Fail the runner's cycle when the daily fan-out could not read its pull
+      targets: `bestEffort` records the error and the run still ends green.
+- [ ] [investigate] An App Store Connect instance listed before its segments is
+      stored with no file and never asked again. Confirm whether Apple does list
+      them in that order before choosing between a retry and a gap.
+
 ### Tracking and scripts
 
 - [ ] Drop `DEFAULT ''` from `suggestion.user_id`, which the baseline SQL
@@ -51,6 +69,9 @@ Owner: [web rules](.claude/rules/web.md).
       is marked accepted with nothing promoted.
 - [ ] [investigate] Metadata markers diff across storefront variants of one
       release, since `app_metadata_version` has no storefront column.
+- [ ] [investigate] What an open dashboard does when its Access session expires:
+      the API calls probably fail until a manual reload. Check whether Access
+      answers 401 to `X-Requested-With: XMLHttpRequest`, then reload on it.
 - [ ] Index `fetch_error` on `(params, fetched_at)` and `fetched_at`, compare
       raw millisecond bounds instead of `DATE()`, and decide a retention: three
       reads scan the whole table today and nothing prunes it.

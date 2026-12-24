@@ -46,6 +46,7 @@ const en = {
 	appsFailed: "The app list could not be loaded. Reload the page to try again.",
 	loadFailed: "This could not be loaded. Reload the page to try again.",
 	lostCount: "{n} lost",
+	lostCountOne: "{n} lost",
 	markSeen: "Mark as seen",
 	application: "Application",
 	language: "Language",
@@ -68,6 +69,8 @@ const en = {
 	whatToWorkOn: "What to work on",
 	genericProgress:
 		"You are in the top 10 for {inZone} of your {total} generic keywords.",
+	genericProgressOne:
+		"You are in the top 10 for {inZone} of your {total} generic keyword.",
 	brandCounted:
 		"{n} brand terms (people searching your own name) are counted separately.",
 	brandCountedOne:
@@ -161,7 +164,8 @@ const en = {
 	ranked: "Keywords ranked",
 	keywordMovement: "Keyword movement",
 	top10ShareTitle: "share of observed days this app appeared in the top 10",
-	top10Today: "Top 10 today",
+	top10Latest: "Latest top 10",
+	top10On: "Top 10 on {date}",
 	top25: "6–25",
 	top5: "1–5",
 	top100: "26–100",
@@ -184,7 +188,14 @@ const en = {
 		"The keyword you already track that Apple suggested this one alongside, in that storefront. Tracking it spends crawl budget from then on.",
 	actions: "Actions",
 	trackKeyword: "Track it",
+	trackKeywordAria: "Track it: {term}, {storefront}",
 	dismiss: "Dismiss",
+	dismissAria: "Dismiss: {term}, {storefront}",
+	suggestionTracked: "{term} is now tracked.",
+	suggestionDismissed: "{term} was dismissed.",
+	suggestionFailed:
+		"Your answer for {term} was not saved. Check your connection and try again.",
+	suggestionGone: "{term} had already been answered elsewhere.",
 	best: "Best rank",
 	change: "Change",
 	difficulty: "Difficulty",
@@ -251,6 +262,10 @@ const en = {
 	coveragePct: "{pct}% observed",
 	perMinute: "fetches/min",
 	budgetOf: "of {capacity} a day",
+	cadenceDaily: "All {n} pairs are checked daily.",
+	cadenceEvery: "All {n} pairs are checked every {days} days.",
+	cadenceSplit:
+		"{fast} pairs are checked every {fastDays} d, {slow} every {slowDays} d.",
 	helpCoverage:
 		"Tier-1 searches observed today ({date}), out of those due. One search is one keyword in one storefront. The count fills up as the day's crawl runs, and the clock becomes a tick once every search is in.",
 	helpCrawlRate:
@@ -270,7 +285,7 @@ const en = {
 	helpOverdue:
 		"Searches past due by more than one interval of their cadence. They run late rather than never, but a growing count means the budget is short.",
 	helpAscAnomalies:
-		"App Store Connect report days Apple delivered twice or skipped. A finding about Apple's data, not a failure of ours.",
+		"App Store Connect report days Apple delivered twice or skipped in the last 30 days. A finding about Apple's data, not a failure of ours.",
 
 	// Result page drawer
 	appFallback: "App {id}",
@@ -286,13 +301,13 @@ const en = {
 	reviewVersion: "Version {version}",
 	reviewsEmpty: "Nothing collected yet. The daily pull fills this in.",
 	reviewsIntro:
-		"Most recent reviews across storefronts. Apple's feed caps at the latest 500 per storefront.",
+		"The 100 most recent reviews across storefronts. Apple's feed caps at the latest 500 per storefront.",
 	starsLabel: "{n} stars",
 	starLabel: "{n} star",
 	starsUnrated: "Not rated",
 	ratingSummary: "Rating summary",
 	helpRatingSummary:
-		"Worked out from the reviews loaded on this page, not Apple's store rating: Apple's feed caps at the latest 500 reviews per storefront, ratings left without a review are not in it, and unrated reviews are left out here.",
+		"Worked out from the reviews on this page, at most the 100 newest, not Apple's store rating: ratings left without a review are not in it, and unrated reviews are left out here.",
 	ratingAverageLabel: "Average {n} out of 5",
 	ratingFrom: "from {n} rated reviews",
 	ratingFromOne: "from {n} rated review",
@@ -350,6 +365,8 @@ const en = {
 	fieldFirstSeen: "first seen",
 	navSections: "Sections",
 	noChangeWindow: "no change in this window",
+	droppedOutOfTop200: "dropped out of the top 200",
+	noDataWindow: "no observation in this window",
 	noFieldDiff: "no field diff",
 	notInTop200: "not in top 200",
 	pairFallback: "Pair {id}",
@@ -374,11 +391,11 @@ const en = {
 	helpTopResults:
 		"The apps holding the first places for this term. Open the list to see the whole result page.",
 	helpAverageRank:
-		"The mean rank across the keywords that ranked in the last {n} days. A rough gauge only: one dead keyword moves it more than a real win does, so read the distribution beside it first.",
+		"The mean rank across the keywords still ranked at the end of the last {n} days. A rough gauge only: one dead keyword moves it more than a real win does, so read the distribution beside it first.",
 	helpDistribution:
-		"Where the ranking keywords sit, by each keyword's most recent rank in this period. Only keywords with a rank in this period are counted.",
+		"Where the ranking keywords sit, by each keyword's most recent observation in this period. A keyword that ended the period outside the top 200 is not counted.",
 	helpMovement:
-		"How many keywords rose, fell, or held still over the last {n} days, each measured against its own previous different rank.",
+		"How many keywords rose, fell, or held still over the last {n} days, each measured against its own previous different rank. Dropping out of the top 200 counts as a fall.",
 	rankedOf: "{n} of {total}",
 	chartFull: "Chart full: {max} keywords max. Uncheck one first.",
 	popularityTitle: "Search popularity {n} of 100 — {band}.",
@@ -412,6 +429,7 @@ const fr: Dictionary = {
 		"La liste des applications n'a pas pu être chargée. Rechargez la page pour réessayer.",
 	loadFailed: "Le chargement a échoué. Rechargez la page pour réessayer.",
 	lostCount: "{n} perdues",
+	lostCountOne: "{n} perdue",
 	markSeen: "Marquer comme vu",
 	application: "Application",
 	language: "Langue",
@@ -433,6 +451,8 @@ const fr: Dictionary = {
 	whatToWorkOn: "Sur quoi travailler",
 	genericProgress:
 		"Vous êtes dans le top 10 pour {inZone} de vos {total} mots-clés génériques.",
+	genericProgressOne:
+		"Vous êtes dans le top 10 pour {inZone} de votre {total} mot-clé générique.",
 	brandCounted:
 		"{n} termes de marque (les recherches de votre propre nom) sont comptés à part.",
 	brandCountedOne:
@@ -522,7 +542,14 @@ const fr: Dictionary = {
 		"Le mot-clé déjà suivi à côté duquel Apple a suggéré celui-ci, dans cette boutique. Le suivre consomme du budget de collecte dès lors.",
 	actions: "Actions",
 	trackKeyword: "Suivre",
+	trackKeywordAria: "Suivre : {term}, {storefront}",
 	dismiss: "Ignorer",
+	dismissAria: "Ignorer : {term}, {storefront}",
+	suggestionTracked: "{term} est maintenant suivi.",
+	suggestionDismissed: "{term} a été ignoré.",
+	suggestionFailed:
+		"Votre réponse pour {term} n'a pas été enregistrée. Vérifiez votre connexion et réessayez.",
+	suggestionGone: "{term} avait déjà reçu une réponse ailleurs.",
 
 	app: "Application",
 	averageRank: "Rang moyen",
@@ -541,7 +568,8 @@ const fr: Dictionary = {
 	keywordMovement: "Mouvement des mots-clés",
 	top10ShareTitle:
 		"part des jours observés où cette application est apparue dans le top 10",
-	top10Today: "Top 10 aujourd'hui",
+	top10Latest: "Dernier top 10",
+	top10On: "Top 10 du {date}",
 	top25: "6–25",
 	top5: "1–5",
 	top100: "26–100",
@@ -613,6 +641,10 @@ const fr: Dictionary = {
 	coveragePct: "{pct} % observées",
 	perMinute: "requêtes/min",
 	budgetOf: "sur {capacity} par jour",
+	cadenceDaily: "Les {n} paires sont relevées chaque jour.",
+	cadenceEvery: "Les {n} paires sont relevées tous les {days} jours.",
+	cadenceSplit:
+		"{fast} paires sont relevées tous les {fastDays} j, {slow} tous les {slowDays} j.",
 	helpCoverage:
 		"Recherches Tier-1 observées aujourd'hui ({date}), sur celles prévues. Une recherche, c'est un mot-clé dans une boutique. Le compte se remplit au fil de la collecte, et l'horloge devient une coche quand toutes sont faites.",
 	helpCrawlRate:
@@ -632,7 +664,7 @@ const fr: Dictionary = {
 	helpOverdue:
 		"Recherches en retard de plus d'un intervalle de leur cadence. Elles passent en retard plutôt que jamais, mais un compte qui grossit signifie un budget trop court.",
 	helpAscAnomalies:
-		"Jours de rapport App Store Connect livrés deux fois ou sautés par Apple. Un constat sur les données d'Apple, pas une défaillance de notre part.",
+		"Jours de rapport App Store Connect livrés deux fois ou sautés par Apple ces 30 derniers jours. Un constat sur les données d'Apple, pas une défaillance de notre part.",
 
 	// Result page drawer
 	appFallback: "App {id}",
@@ -649,13 +681,13 @@ const fr: Dictionary = {
 	reviewsEmpty:
 		"Rien de collecté pour l'instant. Le relevé quotidien s'en charge.",
 	reviewsIntro:
-		"Avis les plus récents, toutes boutiques confondues. Le flux d'Apple s'arrête aux 500 derniers par boutique.",
+		"Les 100 avis les plus récents, toutes boutiques confondues. Le flux d'Apple s'arrête aux 500 derniers par boutique.",
 	starsLabel: "{n} étoiles",
 	starLabel: "{n} étoile",
 	starsUnrated: "Sans note",
 	ratingSummary: "Résumé des notes",
 	helpRatingSummary:
-		"Calculé à partir des avis chargés sur cette page, pas la note de l'App Store : le flux d'Apple s'arrête aux 500 derniers avis par boutique, les notes laissées sans avis n'y figurent pas, et les avis sans note sont écartés ici.",
+		"Calculé à partir des avis de cette page, au plus les 100 derniers, pas la note de l'App Store : les notes laissées sans avis n'y figurent pas, et les avis sans note sont écartés ici.",
 	ratingAverageLabel: "Moyenne de {n} sur 5",
 	ratingFrom: "sur {n} avis notés",
 	ratingFromOne: "sur {n} avis noté",
@@ -711,6 +743,8 @@ const fr: Dictionary = {
 	fieldFirstSeen: "première observation",
 	navSections: "Sections",
 	noChangeWindow: "aucun changement sur la période",
+	droppedOutOfTop200: "sorti du top 200",
+	noDataWindow: "aucune observation sur la période",
 	noFieldDiff: "aucun champ modifié",
 	notInTop200: "hors du top 200",
 	pairFallback: "Paire {id}",
@@ -731,11 +765,11 @@ const fr: Dictionary = {
 	helpTopResults:
 		"Les apps qui occupent les premières places sur ce terme. Ouvrez la liste pour voir toute la page de résultats.",
 	helpAverageRank:
-		"La moyenne des rangs des mots-clés classés ces {n} derniers jours. Un repère grossier seulement : un mot-clé mort la déplace plus qu'une vraie victoire, lisez d'abord la répartition à côté.",
+		"La moyenne des rangs des mots-clés encore classés au terme de ces {n} derniers jours. Un repère grossier seulement : un mot-clé mort la déplace plus qu'une vraie victoire, lisez d'abord la répartition à côté.",
 	helpDistribution:
-		"Où se situent les mots-clés classés, selon le dernier rang connu de chacun sur la période. Seuls ceux ayant un rang sur la période sont comptés.",
+		"Où se situent les mots-clés classés, selon la dernière observation de chacun sur la période. Un mot-clé qui finit la période hors du top 200 n'est pas compté.",
 	helpMovement:
-		"Combien de mots-clés ont monté, baissé ou n'ont pas bougé ces {n} derniers jours, chacun par rapport à son rang différent précédent.",
+		"Combien de mots-clés ont monté, baissé ou n'ont pas bougé ces {n} derniers jours, chacun par rapport à son rang différent précédent. Sortir du top 200 compte comme une baisse.",
 	rankedOf: "{n} sur {total}",
 	chartFull: "Graphique plein : {max} mots-clés max. Décochez-en un d'abord.",
 	popularityTitle: "Popularité de recherche {n} sur 100 — {band}.",
@@ -840,14 +874,22 @@ export function fmt(
  * "0 jour". Counts here are whole numbers, so that one difference is the whole
  * rule and a plural-rules engine would be machinery for a branch.
  */
+export function pluralKey(
+	t: Dictionary,
+	n: number,
+	one: keyof Dictionary,
+	many: keyof Dictionary
+): keyof Dictionary {
+	return n === 1 || (n === 0 && t === DICTIONARIES.fr) ? one : many;
+}
+
 export function plural(
 	t: Dictionary,
 	n: number,
 	one: keyof Dictionary,
 	many: keyof Dictionary
 ): string {
-	const singular = n === 1 || (n === 0 && t === DICTIONARIES.fr);
-	return fmt(singular ? t[one] : t[many], { n });
+	return fmt(t[pluralKey(t, n, one, many)], { n });
 }
 
 /** Shorthand for the common case of needing only the strings. */

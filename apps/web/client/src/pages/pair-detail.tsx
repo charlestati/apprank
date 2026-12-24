@@ -4,6 +4,7 @@ import { useLocation, useParams } from "react-router";
 import { api } from "../api";
 import type { CompetitorPoint, PairHistory, TrackedApp } from "../api";
 import { RankSeriesChart } from "../components/rank-series-chart";
+import { useFormat } from "../format";
 import { fmt, useT } from "../i18n";
 
 // One line, so the dash ladder is unused: a solid stroke is the whole legend.
@@ -35,6 +36,7 @@ function settled<T>(
 }
 
 export function PairDetail({ app }: { app: TrackedApp | null }) {
+	const f = useFormat();
 	const t = useT();
 	const { pairId } = useParams();
 	const location = useLocation() as {
@@ -69,10 +71,11 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 			} catch {
 				// Shown as a failure, below.
 			}
-			if (!live) {
-				return;
+			if (live) {
+				setFetched({ key, value: next });
 			}
-			setFetched({ key, value: next });
+		})();
+		(async () => {
 			let points: CompetitorPoint[] | null = null;
 			try {
 				points = await api.competitors(Number(pairId));
@@ -90,6 +93,11 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 
 	const { value: history, failed: historyFailed } = settled(fetched, key);
 	const { value: rivalPoints, failed: rivalsFailed } = settled(rivals, key);
+	// Three different empties, and only the last is a statement about the data.
+	let rivalsNote = t.noCompetitorData;
+	if (rivalPoints === null) {
+		rivalsNote = rivalsFailed ? t.loadFailed : t.loading;
+	}
 	const competitors = useMemo(() => rivalPoints ?? [], [rivalPoints]);
 	// The requested window, so the days since the last observation stay on the
 	// axis as a gap rather than the line simply ending. The server's own answer
@@ -107,8 +115,8 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 	}, [history]);
 
 	// Latest observed top-10, plus presence count over the window: who owns this keyword.
+	const latestDate = competitors.at(-1)?.observed_date;
 	const board = useMemo(() => {
-		const latestDate = competitors.at(-1)?.observed_date;
 		if (!latestDate) {
 			return [];
 		}
@@ -124,7 +132,7 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 				...c,
 				presence: Math.round(((daysSeen.get(c.app_id) ?? 0) / totalDays) * 100),
 			}));
-	}, [competitors]);
+	}, [competitors, latestDate]);
 
 	// One keyword, one storefront: the same chart the report uses, single-series.
 	const series = useMemo(() => {
@@ -187,7 +195,12 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 				)}
 			</div>
 			<section className="card table-card">
-				<h2 className="section-title">{t.top10Today}</h2>
+				{/* Dated: a pair on a weekly rung shows a board up to six days old. */}
+				<h2 className="section-title">
+					{latestDate
+						? fmt(t.top10On, { date: f.day(latestDate) })
+						: t.top10Latest}
+				</h2>
 				<table className="grid">
 					<thead>
 						<tr>
@@ -214,7 +227,7 @@ export function PairDetail({ app }: { app: TrackedApp | null }) {
 						{board.length === 0 && (
 							<tr>
 								<td className="empty" colSpan={3}>
-									{rivalsFailed ? t.loadFailed : t.noCompetitorData}
+									{rivalsNote}
 								</td>
 							</tr>
 						)}

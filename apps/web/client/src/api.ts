@@ -272,10 +272,21 @@ export interface PromoteKeyword {
 	appId: number;
 }
 
+/** A refused request, with the status a caller may need to tell apart. */
+export class ApiError extends Error {
+	readonly status: number;
+
+	constructor(status: number, path: string) {
+		super(`${status} ${path}`);
+		this.name = "ApiError";
+		this.status = status;
+	}
+}
+
 async function get<T>(path: string): Promise<T> {
 	const res = await fetch(`/api${path}`);
 	if (!res.ok) {
-		throw new Error(`${res.status} ${path}`);
+		throw new ApiError(res.status, path);
 	}
 	return res.json() as Promise<T>;
 }
@@ -323,7 +334,7 @@ export const api = {
 			method: "PATCH",
 		});
 		if (!res.ok) {
-			throw new Error(`${res.status} /suggestions/${id}`);
+			throw new ApiError(res.status, `/suggestions/${id}`);
 		}
 	},
 };

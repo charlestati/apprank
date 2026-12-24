@@ -118,6 +118,16 @@ describe.each(CASES)(
 			}
 		});
 
+		it("keeps the failed-collection mark at 3:1 on the chart card", () => {
+			// The mark that tells a throttled day from a lost rank.
+			const danger = [
+				...css.matchAll(/--ds-chart-danger:\s*(?<hex>#[0-9a-f]{6});/giu),
+			][theme]?.groups?.hex;
+			expect(
+				ratio(danger ?? "", surfacesOf(css, theme)[1] ?? "")
+			).toBeGreaterThanOrEqual(3);
+		});
+
 		it("keeps the series apart for normal vision", () => {
 			expect(least(colours)).toBeGreaterThanOrEqual(15);
 		});

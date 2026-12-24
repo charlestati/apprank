@@ -121,8 +121,10 @@ there told the reader a throttled week was a keyword that had stopped ranking.
 
 Marks that share a slot are never nudged apart, since a nudge states a date or a
 rank the data does not have: ranked dots on one point become rings, keywords
-outside the top 200 on one day become hollow squares on the rail, a day that
-failed with two error classes is one hatched mark naming both, and two releases
+outside the top 200 on one day become a stack of squares across the rail, each
+in its keyword's colour (the one place colour is the only channel, by the
+owner's choice: the frames that carried it read as noise), a day that failed
+with two error classes is one hatched mark naming both, and two releases
 captured on one day keep one rule with their tags side by side. Release pins are
 focused by index, not by date, for the same reason. A muted series keeps its
 lone dots, in the neutral colour: a pair on a stretched cadence is nothing but

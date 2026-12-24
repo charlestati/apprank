@@ -263,6 +263,22 @@ describe("GET /apps/:appId/report", () => {
 		expect(report.stats.movement.up).toBe(0);
 	});
 
+	it("counts a keyword that left the top 200 as a fall", async () => {
+		await seedRanking({
+			date: isoDay(2),
+			entries: [[5, APP_ID]],
+			id: 1,
+			pairId: 1,
+		});
+		await seedRanking({ date: isoDay(0), id: 2, pairId: 1 });
+		const report = await getReport();
+		expect(report.stats.movement).toStrictEqual({
+			down: 1,
+			unchanged: 0,
+			up: 0,
+		});
+	});
+
 	it("treats a repeated rank as unchanged rather than a move", async () => {
 		await seedRanking({
 			date: isoDay(2),

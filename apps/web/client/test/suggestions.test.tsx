@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Suggestions } from "../src/pages/suggestions";
-import { deferred, stubFetch, suggestion } from "./harness";
+import { deferred, stubFetch, suggestion, trackedApp } from "./harness";
 
 function promote(id: number, term: string) {
 	return suggestion({
@@ -69,8 +69,8 @@ describe("Suggestions page", () => {
 			"🇫🇷FR",
 			"DismissTrack it",
 		]);
-		expect(screen.getByRole("button", { name: "Track it" })).toBeDefined();
-		expect(screen.getByRole("button", { name: "Dismiss" })).toBeDefined();
+		expect(screen.getByRole("button", { name: /^Track it/u })).toBeDefined();
+		expect(screen.getByRole("button", { name: /^Dismiss/u })).toBeDefined();
 	});
 
 	it("gives the same term one row per storefront, each with its own answer", async () => {
@@ -96,7 +96,9 @@ describe("Suggestions page", () => {
 		});
 		render(<Suggestions />);
 		await expect(screen.findAllByText("agenda")).resolves.toHaveLength(2);
-		expect(screen.getAllByRole("button", { name: "Track it" })).toHaveLength(2);
+		expect(screen.getAllByRole("button", { name: /^Track it/u })).toHaveLength(
+			2
+		);
 		expect(screen.getByTitle("Belgium")).toBeDefined();
 	});
 
@@ -137,7 +139,7 @@ describe("Suggestions page", () => {
 			],
 		});
 		render(<Suggestions />);
-		fireEvent.click(await screen.findByRole("button", { name: "Track it" }));
+		fireEvent.click(await screen.findByRole("button", { name: /^Track it/u }));
 		await waitFor(() =>
 			expect(screen.queryByText("météo locale gratuite")).toBeNull()
 		);
@@ -162,15 +164,70 @@ describe("Suggestions page", () => {
 			],
 		});
 		render(<Suggestions />);
-		fireEvent.click(await screen.findByRole("button", { name: "Track it" }));
+		fireEvent.click(await screen.findByRole("button", { name: /^Track it/u }));
 		await waitFor(() =>
 			expect(
 				screen
-					.getByRole("button", { name: "Track it" })
+					.getByRole("button", { name: /^Track it/u })
 					.hasAttribute("disabled")
 			).toBeFalsy()
 		);
 		expect(screen.getByText("météo locale gratuite")).toBeDefined();
+		expect(screen.getByRole("status").textContent).toContain("was not saved");
+	});
+
+	it("clears a row another tab already answered, and says so", async () => {
+		// The server answers 404 for it for ever, so a row kept here could never
+		// be cleared.
+		stubFetch({
+			"suggestions/7": new Response("", { status: 404 }),
+			suggestions: [promote(7, "agenda")],
+		});
+		render(<Suggestions />);
+		fireEvent.click(await screen.findByRole("button", { name: /^Dismiss/u }));
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toContain(
+				"already been answered"
+			)
+		);
+		expect(screen.queryByRole("button", { name: /^Dismiss/u })).toBeNull();
+	});
+
+	it("names the keyword in each button and moves focus on once answered", async () => {
+		stubFetch({
+			"suggestions/7": {},
+			suggestions: [promote(7, "agenda"), promote(8, "radar")],
+		});
+		render(<Suggestions />);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Track it: agenda, France" })
+		);
+		await waitFor(() =>
+			expect(screen.getByRole("status").textContent).toBe(
+				"agenda is now tracked."
+			)
+		);
+		// The focused button left with its row; focus must not fall to the body.
+		expect(document.activeElement).toBe(
+			screen.getByRole("heading", { level: 1 })
+		);
+	});
+
+	it("says which app a suggestion is for once there are several", async () => {
+		const proposal = suggestion({
+			id: 1,
+			payload: JSON.stringify({
+				appId: 2,
+				seed: "top 7",
+				storefront: "fr",
+				term: "agenda",
+			}),
+			type: "promote_keyword",
+		});
+		stubFetch({ suggestions: [proposal] });
+		const other = { ...trackedApp, current_name: "Second App", id: 2 };
+		render(<Suggestions apps={[trackedApp, other]} />);
+		await expect(screen.findByText("Second App")).resolves.toBeDefined();
 	});
 
 	it("keeps a row disabled while its own answer is still in flight", async () => {
@@ -182,7 +239,7 @@ describe("Suggestions page", () => {
 		});
 		render(<Suggestions />);
 		const [first, second] = await screen.findAllByRole("button", {
-			name: "Track it",
+			name: /^Track it/u,
 		});
 		fireEvent.click(first as HTMLElement);
 		fireEvent.click(second as HTMLElement);
@@ -212,7 +269,7 @@ describe("Suggestions page", () => {
 			"textContent",
 			'{"term":"half a payload","seed":"seed term"}'
 		);
-		expect(screen.queryByRole("button", { name: "Track it" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Track it/u })).toBeNull();
 	});
 
 	it("lists the type and raw payload of each pending suggestion", async () => {

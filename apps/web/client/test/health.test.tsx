@@ -297,6 +297,30 @@ describe("Health page", () => {
 			expect(fill?.className).toBe("budget-fill");
 		});
 
+		it("describes the cadence in the reader's words, not the collector's", async () => {
+			const base = dataHealth().cadence;
+			stubFetch({
+				"health/data": dataHealth({
+					cadence: base && {
+						...base,
+						fastCount: 40,
+						fastDays: 1,
+						pairs: 100,
+						slowDays: 2,
+						summary: "written by the collector",
+					},
+				}),
+			});
+			render(<Health onAcknowledge={() => {}} unread={0} />);
+			fireEvent.click(
+				await screen.findByRole("button", { name: "About Crawl budget" })
+			);
+			await expect(
+				screen.findByText(/40 pairs are checked every 1 d, 60 every 2 d/u)
+			).resolves.toBeDefined();
+			expect(screen.queryByText(/written by the collector/u)).toBeNull();
+		});
+
 		it("turns red when the cadence needs more than the budget makes", async () => {
 			const base = dataHealth().cadence;
 			stubFetch({

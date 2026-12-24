@@ -479,7 +479,11 @@ function computeStats(rows: KeywordRow[]): ReportStats {
 			top100: positions.filter((p) => p > 25 && p <= 100).length,
 		},
 		movement: {
-			down: ranked.filter((r) => (r.change ?? 0) < 0).length,
+			// A keyword that ranked in the window and ends it outside the top 200
+			// has no number to subtract, and is still the largest fall there is.
+			down:
+				ranked.filter((r) => (r.change ?? 0) < 0).length +
+				rows.filter((r) => r.position === null && r.best !== null).length,
 			unchanged: ranked.filter((r) => !r.change).length,
 			up: ranked.filter((r) => (r.change ?? 0) > 0).length,
 		},

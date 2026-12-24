@@ -64,13 +64,28 @@ describe("PairDetail page", () => {
 	it("shows a loading placeholder until the history arrives", () => {
 		stubFetch({ history: [], competitors: [] });
 		renderPair(trackedApp);
-		expect(screen.getByText("Loading…")).toBeDefined();
+		// The board under it is loading too: "no competitor data" would be a claim
+		// about an answer that has not come.
+		expect(screen.getAllByText("Loading…")).toHaveLength(2);
+	});
+
+	it("dates the board, which a stretched cadence can leave days old", async () => {
+		stubFetch({
+			competitors: [
+				competitorPoint({ observed_date: "2026-01-02", position: 1 }),
+			],
+			history: [],
+		});
+		renderPair(trackedApp);
+		await expect(
+			screen.findByRole("heading", { name: "Top 10 on 2 Jan 2026" })
+		).resolves.toBeDefined();
 	});
 
 	it("stays in the loading state and issues no request without a tracked app", () => {
 		const calls = stubFetch({ history: [], competitors: [] });
 		renderPair(null);
-		expect(screen.getByText("Loading…")).toBeDefined();
+		expect(screen.getAllByText("Loading…")).toHaveLength(2);
 		expect(calls).toStrictEqual([]);
 		expect(
 			screen.getByText(/Rank of the tracked app in the top 200/u)

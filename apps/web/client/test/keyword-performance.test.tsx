@@ -983,6 +983,18 @@ describe(Delta, () => {
 		expect(document.querySelector(".delta-age")).toBeNull();
 	});
 
+	it("shows a keyword that fell out of the top 200 as a fall, not as no change", () => {
+		render(<Delta change={null} daysAgo={null} dropped />);
+		expect(screen.getByText("dropped out of the top 200")).toBeDefined();
+		expect(document.querySelector(".delta-down")).not.toBeNull();
+		expect(screen.queryByTitle("no change in this window")).toBeNull();
+	});
+
+	it("claims no change only for a keyword that was observed", () => {
+		render(<Delta change={null} daysAgo={null} observed={false} />);
+		expect(screen.getByTitle("no observation in this window")).toBeDefined();
+	});
+
 	it("leads with the movement, not with how stale it is", () => {
 		// The column is right-aligned on the number. Led by a variable-width age,
 		// no two arrows in it shared an x.
@@ -1093,7 +1105,7 @@ describe(SummaryTiles, () => {
 		expect(document.querySelector(".tile-note")).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "About Average rank" }));
 		await expect(
-			screen.findByText(/ranked in the last 14 days/u)
+			screen.findByText(/at the end of the last 14 days/u)
 		).resolves.toBeDefined();
 		fireEvent.click(
 			screen.getByRole("button", { name: "About Keyword movement" })

@@ -7,7 +7,7 @@
 // were three more sentences between the reader and the numbers.
 
 import type { Report } from "../api";
-import { fmt, useT } from "../i18n";
+import { fmt, pluralKey, useT } from "../i18n";
 import { TrendArrow } from "./delta";
 import { InfoTip } from "./info-tip";
 
@@ -100,7 +100,7 @@ export function SummaryTiles({
 	const maxBucket = Math.max(d.top5, d.top25, d.top100, d.beyond, 1);
 	const moved = m.up + m.down + m.unchanged || 1;
 	const bucketTitle = (label: string, count: number) =>
-		fmt(count === 1 ? t.distributionBucketOne : t.distributionBucket, {
+		fmt(t[pluralKey(t, count, "distributionBucketOne", "distributionBucket")], {
 			count,
 			label,
 		});
@@ -125,6 +125,9 @@ export function SummaryTiles({
 							}
 						>
 							<TrendArrow up={stats.averageRankChange > 0} />
+							<span className="sr-only">
+								{`${stats.averageRankChange > 0 ? t.deltaUp : t.deltaDown} `}
+							</span>
 							{Math.abs(stats.averageRankChange)}
 						</span>
 					) : null}

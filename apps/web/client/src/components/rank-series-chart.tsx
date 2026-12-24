@@ -598,11 +598,12 @@ export function RankSeriesChart({
 					</g>
 				))}
 				{/* The axis says what it counts, above its numbers rather than turned
-            on its side: rotated text is read by tilting the head. */}
+            on its side: rotated text is read by tilting the head. Clear of a
+            release tag on the first day, which hangs left of the plot. */}
 				<text
 					className="axis-title"
 					textAnchor="end"
-					x={PAD.left - 8}
+					x={PAD.left - MARKER_SIZE - 4}
 					y={PAD.top - 16}
 				>
 					{t.axisRank}

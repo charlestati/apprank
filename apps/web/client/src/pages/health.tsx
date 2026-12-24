@@ -7,7 +7,7 @@ import type { DataHealth } from "../api";
 import { InfoTip } from "../components/info-tip";
 import { useFormat } from "../format";
 import type { Dictionary } from "../i18n";
-import { fmt, useT } from "../i18n";
+import { fmt, plural, useT } from "../i18n";
 
 /**
  * How a tile reads at a glance. `bad` is the red the page reserves for
@@ -348,6 +348,24 @@ function ErrorRow({ entry }: { entry: DataHealth["errorsLast24h"][number] }) {
 	);
 }
 
+/** The plan's own summary is the collector's English; this is the reader's. */
+function cadenceInWords(
+	t: Dictionary,
+	{ fastCount, fastDays, pairs, slowDays }: NonNullable<DataHealth["cadence"]>
+): string {
+	if (pairs === 0) {
+		return "";
+	}
+	const slow = pairs - fastCount;
+	if (slow > 0 && fastCount > 0 && fastDays !== slowDays) {
+		return fmt(t.cadenceSplit, { fast: fastCount, fastDays, slow, slowDays });
+	}
+	const days = slow > 0 ? slowDays : fastDays;
+	return days === 1
+		? fmt(t.cadenceDaily, { n: pairs })
+		: fmt(t.cadenceEvery, { days, n: pairs });
+}
+
 /**
  * The crawl budget: searches a day the cadence needs, against what the
  * learned rate can make once app pulls have their share. Drawn as a used
@@ -375,7 +393,7 @@ function BudgetTile({ cadence }: { cadence: DataHealth["cadence"] }) {
 		<HealthTile
 			help={`${fmt(t.helpBudget, {
 				n: f.number(cadence.capacity.overheadPerDay),
-			})} ${cadence.summary}`}
+			})} ${cadenceInWords(t, cadence)}`}
 			label={t.crawlBudget}
 			note={
 				<span aria-hidden="true" className="budget-track">
@@ -432,14 +450,20 @@ export function Health({
 	if (h === "failed") {
 		return <p className="empty">{t.loadFailed}</p>;
 	}
+	// Rounded down: 386 of 387 is not 100% while a search is missing.
 	const coverage =
-		h.tier1Pairs > 0 ? Math.round((h.collectedToday / h.tier1Pairs) * 100) : 0;
+		h.tier1Pairs > 0 ? Math.floor((h.collectedToday / h.tier1Pairs) * 100) : 0;
 	// Rows are grouped by class and endpoint, so one class can be several rows.
 	const throttled = h.errorsLast24h
 		.filter((e) => e.errorClass === "throttled")
 		.reduce((sum, e) => sum + e.n, 0);
 	const pauseUntil = h.pacing?.pauseUntil ?? 0;
 	const paused = pauseUntil > loadedAt;
+	// No rate learned yet is not a healthy one.
+	let rateStatus: TileStatus = h.pacing ? "ok" : "progress";
+	if (paused) {
+		rateStatus = "warn";
+	}
 
 	return (
 		<>
@@ -461,8 +485,8 @@ export function Health({
 					}
 					value={
 						<>
-							{h.collectedToday}
-							<span className="stat-of"> / {h.tier1Pairs}</span>
+							{f.number(h.collectedToday)}
+							<span className="stat-of"> / {f.number(h.tier1Pairs)}</span>
 						</>
 					}
 				/>
@@ -472,7 +496,7 @@ export function Health({
 					note={
 						paused ? fmt(t.crawlPaused, { time: f.time(pauseUntil) }) : null
 					}
-					status={paused ? "warn" : "ok"}
+					status={rateStatus}
 					value={
 						<>
 							{h.pacing ? f.decimal(h.pacing.ratePerMin, 1) : "–"}
@@ -484,7 +508,7 @@ export function Health({
 					help={t.helpThrottle}
 					label={t.throttleHits}
 					status={throttled > 0 ? "bad" : "ok"}
-					value={throttled}
+					value={f.number(throttled)}
 				/>
 				<BudgetTile cadence={h.cadence} />
 				<LoopTile
@@ -499,7 +523,7 @@ export function Health({
 					help={t.helpAscAnomalies}
 					label={t.ascAnomalies}
 					status={h.ascAnomalies.length > 0 ? "warn" : "ok"}
-					value={h.ascAnomalies.length}
+					value={f.number(h.ascAnomalies.length)}
 				/>
 			</div>
 
@@ -515,7 +539,7 @@ export function Health({
 						<h2 className="section-title">{t.errorsLast24h}</h2>
 						{h.lostLast24h > 0 && (
 							<span className="lozenge lozenge-removed">
-								{fmt(t.lostCount, { n: h.lostLast24h })}
+								{plural(t, h.lostLast24h, "lostCountOne", "lostCount")}
 							</span>
 						)}
 					</div>

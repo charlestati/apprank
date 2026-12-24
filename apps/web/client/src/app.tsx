@@ -13,6 +13,7 @@ import {
 import { api } from "./api";
 import type { DataHealth, TrackedApp } from "./api";
 import { Select } from "./components/select";
+import { useFormat } from "./format";
 import {
 	fmt,
 	I18nProvider,
@@ -105,6 +106,7 @@ function Wordmark() {
  * sidebar carries a badge to get the reader there.
  */
 function CollectionStatus({ health }: { health: DataHealth | null }) {
+	const f = useFormat();
 	const t = useT();
 	if (!health) {
 		return null;
@@ -121,8 +123,8 @@ function CollectionStatus({ health }: { health: DataHealth | null }) {
 			<span className={tone}>{text}</span>
 			<span className="status-count">
 				{fmt(t.searchesToday, {
-					done: health.collectedToday,
-					total: health.tier1Pairs,
+					done: f.number(health.collectedToday),
+					total: f.number(health.tier1Pairs),
 				})}
 			</span>
 		</NavLink>
@@ -305,7 +307,10 @@ function Shell() {
 							path="/pairs/:pairId"
 						/>
 						<Route element={forApp(<Reviews app={app} />)} path="/reviews" />
-						<Route element={<Suggestions />} path="/suggestions" />
+						<Route
+							element={<Suggestions apps={tracked} />}
+							path="/suggestions"
+						/>
 						<Route
 							element={
 								<Health onAcknowledge={acknowledgeHealth} unread={unread} />

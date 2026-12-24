@@ -152,19 +152,24 @@ describe("GET /api/health/data", () => {
 			),
 			env.DB.prepare(
 				`INSERT INTO asc_report_instance (app_id, report_type, granularity, processing_date, anomaly, fetched_at)
-         VALUES (?1, 'APP_STORE_DISCOVERY_AND_ENGAGEMENT', 'DAILY', '2026-01-02', 'duplicate', 0)`
-			).bind(APP_ID),
+         VALUES (?1, 'APP_STORE_DISCOVERY_AND_ENGAGEMENT', 'DAILY', ?2, 'duplicate', 0)`
+			).bind(APP_ID, isoDay(3)),
 			env.DB.prepare(
 				`INSERT INTO asc_report_instance (app_id, report_type, granularity, processing_date, anomaly, fetched_at)
          VALUES (?1, 'APP_STORE_DOWNLOADS', 'DAILY', '2026-01-01', NULL, 0)`
 			).bind(APP_ID),
+			// Older than a month: still true, no longer a warning.
+			env.DB.prepare(
+				`INSERT INTO asc_report_instance (app_id, report_type, granularity, processing_date, anomaly, fetched_at)
+         VALUES (?1, 'APP_STORE_DOWNLOADS', 'DAILY', ?2, 'duplicate', 0)`
+			).bind(APP_ID, isoDay(40)),
 			// Another operator's app: same report type and date, and an anomaly of
 			// its own. It must not appear in this caller's health page: first-party
 			// analytics is the one part of the collector's output that is not shared.
 			env.DB.prepare(
 				`INSERT INTO asc_report_instance (app_id, report_type, granularity, processing_date, anomaly, fetched_at)
-         VALUES (?1, 'APP_STORE_DISCOVERY_AND_ENGAGEMENT', 'DAILY', '2026-01-02', 'duplicate', 0)`
-			).bind(RIVAL_ID),
+         VALUES (?1, 'APP_STORE_DISCOVERY_AND_ENGAGEMENT', 'DAILY', ?2, 'duplicate', 0)`
+			).bind(RIVAL_ID, isoDay(3)),
 		]);
 
 		const res = await app.fetch(apiRequest("/health/data"), env);
@@ -196,7 +201,7 @@ describe("GET /api/health/data", () => {
 			{
 				anomaly: "duplicate",
 				app_id: APP_ID,
-				processing_date: "2026-01-02",
+				processing_date: isoDay(3),
 				report_type: "APP_STORE_DISCOVERY_AND_ENGAGEMENT",
 			},
 		]);

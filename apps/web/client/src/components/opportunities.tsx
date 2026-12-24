@@ -21,7 +21,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { KeywordRow, Report } from "../api";
-import { fmt, plural, useT } from "../i18n";
+import { fmt, plural, pluralKey, useT } from "../i18n";
 import type { Dictionary } from "../i18n";
 import { Hint, InfoTip } from "./info-tip";
 import { Meter } from "./meter";
@@ -146,10 +146,20 @@ export function Opportunities({
 				    single statistic nobody could parse; as bullets, they were two
 				    more paragraphs to read before the lanes. */}
 				<p className="insights-lede">
-					{fmt(t.genericProgress, {
-						inZone: insights.genericInTapZone,
-						total: insights.genericKeywords,
-					})}
+					{fmt(
+						t[
+							pluralKey(
+								t,
+								insights.genericKeywords,
+								"genericProgressOne",
+								"genericProgress"
+							)
+						],
+						{
+							inZone: insights.genericInTapZone,
+							total: insights.genericKeywords,
+						}
+					)}
 				</p>
 				{insights.brandKeywords > 0 ||
 				insights.unmeasuredKeywords > 0 ||

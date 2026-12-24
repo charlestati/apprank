@@ -33,10 +33,40 @@ export function TrendArrow({ up }: { up: boolean }) {
 interface Props {
 	change: number | null;
 	daysAgo: number | null;
+	/** Ranked earlier in the window, outside the top 200 at its end. */
+	dropped?: boolean;
+	/** Whether anything was observed at all; without it nothing can be said. */
+	observed?: boolean;
 }
 
-export function Delta({ change, daysAgo }: Props) {
+export function Delta({
+	change,
+	daysAgo,
+	dropped = false,
+	observed = true,
+}: Props) {
 	const t = useT();
+	// The worst move there is, and it has no number: a dash here called it "no
+	// change".
+	if (dropped) {
+		return (
+			<span
+				className="delta delta-cell delta-down"
+				title={t.droppedOutOfTop200}
+			>
+				<TrendArrow up={false} />
+				<span className="sr-only">{t.droppedOutOfTop200}</span>
+				<span aria-hidden="true">{">200"}</span>
+			</span>
+		);
+	}
+	if (!observed) {
+		return (
+			<span className="delta delta-flat" title={t.noDataWindow}>
+				—
+			</span>
+		);
+	}
 	if (!change) {
 		return (
 			<span className="delta delta-flat" title={t.noChangeWindow}>

@@ -52,7 +52,8 @@
 	--ds-background-neutral: #0c0d0e14;
 
 	--ds-background-selected: #1a7ee614;
-	--ds-text-selected: #1a7ee6;
+	/* The link's blue, for the same reason: 4.89:1 on a highlighted option. */
+	--ds-text-selected: #146bc8;
 
 	--ds-bg-success: #16a34a1a;
 	--ds-text-success: #15803d;
@@ -143,7 +144,7 @@
 		--ds-background-neutral: #ffffff1a;
 
 		--ds-background-selected: #50a3f61a;
-		--ds-text-selected: #50a3f6;
+		--ds-text-selected: #66aff7;
 
 		--ds-bg-success: #22c55e1f;
 		--ds-text-success: #4ade80;
@@ -163,7 +164,9 @@
 		--ds-chart-7: #42b2d7;
 		--ds-chart-8: #ff6933;
 		--ds-chart-success: #13a36e;
-		--ds-chart-danger: #c0283a;
+		/* 4.03:1 on the chart card. The light theme's red is 2.71:1 there, for the
+		   one mark that tells a throttled day from a lost rank. */
+		--ds-chart-danger: #e5484d;
 		--ds-chart-neutral: #7e8188;
 		--af-star: #fbbf24;
 

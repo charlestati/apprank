@@ -143,7 +143,9 @@ export async function dataHealth(
 				`SELECT ari.app_id, ari.report_type, ari.processing_date, ari.anomaly
        FROM asc_report_instance ari
        JOIN tracked_app ta ON ta.app_id = ari.app_id AND ta.user_id = ?1
+       -- Recent only: one day Apple skipped last spring is not a warning now.
        WHERE ari.anomaly IS NOT NULL
+         AND ari.processing_date >= DATE('now', '-30 days')
        ORDER BY ari.processing_date DESC LIMIT 20`
 			)
 			.bind(userId)
