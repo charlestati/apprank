@@ -86,9 +86,6 @@ Owner: [dashboard rules](.claude/rules/dashboard.md).
       scheme: the new contrast tokens, the report headers that looked wider than
       their columns, the chart tooltip clamp and the French "sans donnée" cell
       are unseen.
-- [ ] [investigate] At 377 px the page still scrolls about 220 px sideways
-      although no element outside the table's own scroller crosses the edge.
-      Find what widens the document.
 
 ### Repository and CI
 
