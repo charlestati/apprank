@@ -88,4 +88,5 @@ Every tool caps its rows and says when it truncated.
 Per credential, 30 calls a minute and 2,000 a day: a runaway agent exhausts its
 own allowance rather than the database's. The per-minute brake also applies per
 client address before the credential is checked, so callers behind one address
-share 30 requests a minute between them.
+share 30 requests a minute between them. JSON-RPC batches are refused, so one
+request is always one call.

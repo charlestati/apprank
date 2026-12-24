@@ -200,3 +200,20 @@ describe("the wall", () => {
 		expect(res.status).toBe(200);
 	});
 });
+
+describe("credentials outside ASCII, and badly written accounts", () => {
+	it("reads a UTF-8 password, as its own challenge asks for", () => {
+		const bytes = new TextEncoder().encode("operator:caf\u00E9");
+		expect(
+			decodeHeader(`Basic ${btoa(String.fromCodePoint(...bytes))}`)
+		).toStrictEqual({ password: "caf\u00E9", username: "operator" });
+	});
+
+	it("drops entries it cannot identify rather than throwing", () => {
+		expect(
+			parseAccounts(
+				'[null, {"username":"a","password":"x","userId":""}, {"username":"b","password":"x","userId":7}]'
+			)
+		).toStrictEqual([]);
+	});
+});

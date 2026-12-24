@@ -76,12 +76,15 @@ export function parseAccessUsers(raw?: string): AccessUser[] {
 		return [];
 	}
 	return parsed.flatMap((entry) => {
-		const u = entry as Partial<AccessUser>;
-		if (typeof u.email !== "string" || !u.email.trim()) {
+		const u = entry as Partial<Record<keyof AccessUser, unknown>> | null;
+		if (typeof u?.email !== "string" || !u.email.trim()) {
 			return [];
 		}
 		const email = u.email.trim().toLowerCase();
-		return [{ email, userId: u.userId ?? email }];
+		const userId = u.userId ?? email;
+		// An empty id would match rows stored under no user at all, so an entry
+		// that names one badly is dropped rather than guessed at.
+		return typeof userId === "string" && userId ? [{ email, userId }] : [];
 	});
 }
 
@@ -121,6 +124,13 @@ const RS256 = { hash: "SHA-256", name: "RSASSA-PKCS1-v1_5" } as const;
 // every request into a subrequest to the certs endpoint.
 const KEYS_MAX_AGE_MS = 60 * 60 * 1000;
 const KEYS_MIN_REFETCH_MS = 60 * 1000;
+// While the endpoint is failing, a key already held still verifies, for a day
+// at most: well inside the seven Access itself allows a rotated key.
+const KEYS_MAX_STALE_MS = 24 * 60 * 60 * 1000;
+// A failed fetch is not repeated by every request behind it. Shorter than the
+// floor above, because a cold isolate has nothing to serve until one succeeds.
+const KEYS_RETRY_MS = 5 * 1000;
+const KEYS_TIMEOUT_MS = 5 * 1000;
 
 interface KeySet {
 	fetchedAt: number;
@@ -128,9 +138,12 @@ interface KeySet {
 }
 
 const keySets = new Map<string, KeySet>();
+const keyFailures = new Map<string, { at: number; error: unknown }>();
 
 async function fetchKeySet(teamDomain: string): Promise<KeySet> {
-	const res = await fetch(`${teamDomain}/cdn-cgi/access/certs`);
+	const res = await fetch(`${teamDomain}/cdn-cgi/access/certs`, {
+		signal: AbortSignal.timeout(KEYS_TIMEOUT_MS),
+	});
 	if (!res.ok) {
 		throw new Error(`Access certs answered HTTP ${res.status}`);
 	}
@@ -139,32 +152,58 @@ async function fetchKeySet(teamDomain: string): Promise<KeySet> {
 	};
 	const keys = new Map<string, CryptoKey>();
 	for (const jwk of body.keys ?? []) {
-		if (jwk.kid && jwk.kty === "RSA") {
+		if (!(jwk.kid && jwk.kty === "RSA")) {
+			continue;
+		}
+		try {
 			keys.set(
 				jwk.kid,
 				await crypto.subtle.importKey("jwk", jwk, RS256, false, ["verify"])
 			);
+		} catch (error) {
+			// One unreadable key must not cost the readable ones beside it.
+			console.error(`Access key ${jwk.kid} could not be imported`, error);
 		}
+	}
+	if (keys.size === 0) {
+		throw new Error("Access certs carried no usable key");
 	}
 	return { fetchedAt: Date.now(), keys };
 }
 
 /**
  * The production loader: the team's published key set, cached per isolate.
- * Throws when the certs endpoint cannot be read, which the gate turns into a
- * 503 rather than a 401: the caller did nothing wrong.
+ *
+ * A refresh that fails falls back to a held key. Only when none answers for
+ * this id does it throw, which the gate turns into a 503 rather than a 401: the
+ * caller did nothing wrong.
  */
 export const remoteKeys: KeyLoader = async (teamDomain, kid) => {
 	const now = Date.now();
-	let set = keySets.get(teamDomain);
-	const stale = !set || now - set.fetchedAt > KEYS_MAX_AGE_MS;
-	const unknown =
-		set && !set.keys.has(kid) && now - set.fetchedAt > KEYS_MIN_REFETCH_MS;
-	if (stale || unknown) {
-		set = await fetchKeySet(teamDomain);
-		keySets.set(teamDomain, set);
+	const held = keySets.get(teamDomain);
+	const age = held ? now - held.fetchedAt : Number.POSITIVE_INFINITY;
+	const heldKey = age < KEYS_MAX_STALE_MS ? held?.keys.get(kid) : undefined;
+	if (age <= (heldKey ? KEYS_MAX_AGE_MS : KEYS_MIN_REFETCH_MS)) {
+		return heldKey;
 	}
-	return set?.keys.get(kid);
+
+	let failure = keyFailures.get(teamDomain);
+	if (!failure || now - failure.at > KEYS_RETRY_MS) {
+		try {
+			const fresh = await fetchKeySet(teamDomain);
+			keySets.set(teamDomain, fresh);
+			keyFailures.delete(teamDomain);
+			return fresh.keys.get(kid);
+		} catch (error) {
+			console.error("Access signing keys could not be refreshed", error);
+			failure = { at: now, error };
+			keyFailures.set(teamDomain, failure);
+		}
+	}
+	if (heldKey) {
+		return heldKey;
+	}
+	throw failure.error;
 };
 
 function base64UrlBytes(segment: string): Uint8Array<ArrayBuffer> {

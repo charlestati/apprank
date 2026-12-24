@@ -8,6 +8,7 @@
 // apart.
 
 import { STOREFRONT_WIDE_GENRE_ID } from "@apprank/core/apple/ads";
+import { normalizeKeyword } from "@apprank/core/normalize/keyword";
 
 interface PopularityPoint {
 	weekStart: string;
@@ -99,7 +100,7 @@ export async function popularityHistory(
 			userId,
 			from,
 			to,
-			keywordFilter?.toLowerCase().trim() ?? null
+			keywordFilter === undefined ? null : normalizeKeyword(keywordFilter)
 		)
 		.all<PopularityRow>();
 

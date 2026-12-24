@@ -5,6 +5,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import app from "../src/index";
+import { setSuggestionStatus } from "../src/queries/suggestions";
 import {
 	APP_ID,
 	RIVAL_ID,
@@ -333,6 +334,30 @@ describe("/api/suggestions", () => {
 		await app.fetch(patchSuggestion(10, { status: "dismissed" }), env);
 		const n = await env.DB.prepare(
 			"SELECT COUNT(*) AS n FROM keyword WHERE normalized = 'unwanted'"
+		).first<{ n: number }>();
+		expect(n?.n).toBe(0);
+	});
+
+	it("promotes nothing when a dismissal wins the race", async () => {
+		await env.DB.prepare(
+			`INSERT INTO suggestion (id, user_id, type, payload, status, created_at)
+       VALUES (12, '${USER_ID}', 'promote_keyword', '{"term":"raced","language":"fr","storefront":"fr","locale":"fr-FR","appId":${APP_ID}}', 'pending', 400)`
+		).run();
+		// The other tab answers between this one's read and its write.
+		const racing = {
+			batch: async (statements: D1PreparedStatement[]) => {
+				await env.DB.prepare(
+					"UPDATE suggestion SET status = 'dismissed' WHERE id = 12"
+				).run();
+				return env.DB.batch(statements);
+			},
+			prepare: (sql: string) => env.DB.prepare(sql),
+		} as unknown as D1Database;
+		await expect(
+			setSuggestionStatus(racing, USER_ID, 12, "accepted")
+		).resolves.toBe(0);
+		const n = await env.DB.prepare(
+			"SELECT COUNT(*) AS n FROM keyword WHERE normalized = 'raced'"
 		).first<{ n: number }>();
 		expect(n?.n).toBe(0);
 	});

@@ -45,17 +45,19 @@ export function parseAccounts(raw?: string): Account[] {
 		return [];
 	}
 	return parsed.flatMap((entry) => {
-		const a = entry as Partial<Account>;
-		if (!(a.username && a.password)) {
-			return [];
-		}
-		return [
-			{
-				password: a.password,
-				userId: a.userId ?? a.username,
-				username: a.username,
-			},
-		];
+		const a = entry as Partial<Record<keyof Account, unknown>> | null;
+		const { password, username } = a ?? {};
+		const userId = a?.userId ?? username;
+		// Every field must be a non-empty string: an empty userId would match rows
+		// stored under no user at all.
+		return typeof username === "string" &&
+			username &&
+			typeof password === "string" &&
+			password &&
+			typeof userId === "string" &&
+			userId
+			? [{ password, userId, username }]
+			: [];
 	});
 }
 
@@ -68,7 +70,13 @@ export function decodeHeader(
 	}
 	let decoded: string;
 	try {
-		decoded = atob(header.slice("Basic ".length).trim());
+		// The challenge asks for UTF-8, and `atob` yields one character per byte.
+		decoded = new TextDecoder().decode(
+			Uint8Array.from(
+				atob(header.slice("Basic ".length).trim()),
+				(ch) => ch.codePointAt(0) as number
+			)
+		);
 	} catch {
 		return null;
 	}

@@ -26,6 +26,7 @@ import type {
 	AdsCredentials,
 	SearchTermPopularityRow,
 } from "@apprank/core/apple/ads";
+import { normalizeKeyword } from "@apprank/core/normalize/keyword";
 
 import type { Env } from "../env";
 import { putArchived } from "../lib/archive";
@@ -127,11 +128,6 @@ async function trackedTerms(env: Env, storefront: string): Promise<string[]> {
 		.bind(storefront)
 		.all<{ term: string }>();
 	return rows.results.map((r) => r.term);
-}
-
-/** Apple echoes the term as searched; compare on the same normalization. */
-export function normalize(term: string): string {
-	return term.toLowerCase().normalize("NFC").trim();
 }
 
 /**
@@ -403,7 +399,7 @@ export async function adsPullStep(
 					row.searchPopularity1to5 ?? null,
 					row.rankInGenre ?? null,
 					now,
-					row.searchTerm.toLowerCase().normalize("NFC").trim()
+					normalizeKeyword(row.searchTerm)
 				)
 			);
 		}
@@ -523,7 +519,7 @@ export async function adsTermsStep(
 		const now = Date.now();
 		const byTerm = new Map<string, SearchTermPopularityRow>();
 		for (const row of rows) {
-			byTerm.set(normalize(row.searchTerm), row);
+			byTerm.set(normalizeKeyword(row.searchTerm), row);
 		}
 		const stmts = chunk.map((term) => {
 			const row = byTerm.get(term);

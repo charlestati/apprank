@@ -348,7 +348,7 @@ function buildServer(
 					.max(100)
 					.optional()
 					.describe(
-						"0-100. Above 80 metadata alone will not move the incumbents."
+						"0-100. Above 80 metadata alone will not move the incumbents. Keywords with no score yet are left out and counted in unscoredKeywords."
 					),
 				minPopularity: z
 					.number()
@@ -548,6 +548,32 @@ export async function handleMcp(
 		return unauthorized(outcome.reason);
 	}
 
+	// One charge covers one call. The legacy transport would accept an array of a
+	// hundred, which would make both brakes above count requests instead of
+	// calls; the protocol itself dropped batches in its 2025-06-18 revision.
+	let forwarded = request;
+	if (request.method === "POST") {
+		const body = await request.text();
+		if (body.trimStart().startsWith("[")) {
+			return Response.json(
+				{
+					error: {
+						code: -32_600,
+						message: "Batches are not supported. Send one message per request.",
+					},
+					id: null,
+					jsonrpc: "2.0",
+				},
+				{ status: 400 }
+			);
+		}
+		forwarded = new Request(request.url, {
+			body,
+			headers: request.headers,
+			method: "POST",
+		});
+	}
+
 	const principal: Principal = outcome.principal;
 	const ctx: ToolContext = {
 		db: env.DB,
@@ -559,5 +585,5 @@ export async function handleMcp(
 	const handler = createMcpHandler(() => buildServer(env, ctx, reference), {
 		route: MCP_ROUTE,
 	});
-	return handler.fetch(request);
+	return handler.fetch(forwarded);
 }

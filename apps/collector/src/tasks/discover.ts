@@ -20,17 +20,12 @@
 
 import { AdsClient, AdsRateLimitedError } from "@apprank/core/apple/ads";
 import type { KeywordSuggestionRow } from "@apprank/core/apple/ads";
+import { normalizeKeyword } from "@apprank/core/normalize/keyword";
 
 import type { Env } from "../env";
 import { putArchived } from "../lib/archive";
 import { recordFetchError } from "../lib/state";
-import {
-	adsCreds,
-	adAccountId,
-	adsRefused,
-	normalize,
-	rateLimited,
-} from "./ads";
+import { adsCreds, adAccountId, adsRefused, rateLimited } from "./ads";
 import type { Task } from "./types";
 
 /**
@@ -96,7 +91,7 @@ export function pickCandidates(
 ): Candidate[] {
 	const seen = new Map<string, number>();
 	for (const row of rows) {
-		const term = normalize(row.text ?? "");
+		const term = normalizeKeyword(row.text ?? "");
 		const relevance = row.popularity ?? 0;
 		if (
 			!term ||
@@ -145,10 +140,10 @@ async function alreadyAnswered(
 			.bind(task.userId, task.storefront)
 			.all<{ term: string | null }>(),
 	]);
-	const known = new Set(tracked.results.map((r) => normalize(r.term)));
+	const known = new Set(tracked.results.map((r) => normalizeKeyword(r.term)));
 	for (const r of proposed.results) {
 		if (r.term) {
-			known.add(normalize(r.term));
+			known.add(normalizeKeyword(r.term));
 		}
 	}
 	return known;

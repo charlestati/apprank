@@ -71,6 +71,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
@@ -321,6 +322,15 @@ describe(authenticateAccess, () => {
 	});
 });
 
+function serveKeys() {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn<() => Promise<Response>>(() =>
+			Promise.resolve(Response.json({ keys: [{ ...publicJwk, kid: KID }] }))
+		)
+	);
+}
+
 describe(remoteKeys, () => {
 	it("fetches the team's key set once and caches it", async () => {
 		const team = "https://cache.cloudflareaccess.com";
@@ -339,7 +349,8 @@ describe(remoteKeys, () => {
 		await expect(remoteKeys(team, KID)).resolves.toBeDefined();
 		// An unknown id inside the refetch floor does not hit the endpoint again.
 		await expect(remoteKeys(team, "ec")).resolves.toBeUndefined();
-		expect(spy).toHaveBeenCalledExactlyOnceWith(`${team}/cdn-cgi/access/certs`);
+		expect(spy).toHaveBeenCalledOnce();
+		expect(spy.mock.calls[0]?.[0]).toBe(`${team}/cdn-cgi/access/certs`);
 	});
 
 	it("throws when the certs endpoint fails, so the gate can 503", async () => {
@@ -353,6 +364,69 @@ describe(remoteKeys, () => {
 			remoteKeys("https://down.cloudflareaccess.com", KID)
 		).rejects.toThrow("HTTP 502");
 	});
+
+	it("keeps signing people in on a held key while the endpoint is down", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const team = "https://outage.cloudflareaccess.com";
+		serveKeys();
+		await expect(remoteKeys(team, KID)).resolves.toBeDefined();
+
+		const down = vi.fn<() => Promise<Response>>(() =>
+			Promise.resolve(new Response("down", { status: 502 }))
+		);
+		vi.stubGlobal("fetch", down);
+		vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
+		await expect(remoteKeys(team, KID)).resolves.toBeDefined();
+		// The failure is remembered: neither the next sign-in nor a forged key id
+		// goes back to an endpoint that just refused.
+		await expect(remoteKeys(team, KID)).resolves.toBeDefined();
+		await expect(remoteKeys(team, "forged")).rejects.toThrow("HTTP 502");
+		expect(down).toHaveBeenCalledOnce();
+	});
+
+	it("stops trusting a held key after a day of failures", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const team = "https://long-outage.cloudflareaccess.com";
+		serveKeys();
+		await expect(remoteKeys(team, KID)).resolves.toBeDefined();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<() => Promise<Response>>(() =>
+				Promise.resolve(new Response("down", { status: 502 }))
+			)
+		);
+		vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+		await expect(remoteKeys(team, KID)).rejects.toThrow("HTTP 502");
+	});
+
+	it("reads the good keys of a set that holds a broken one", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<() => Promise<Response>>(() =>
+				Promise.resolve(
+					Response.json({
+						keys: [
+							{ kid: "broken", kty: "RSA" },
+							{ ...publicJwk, kid: KID },
+						],
+					})
+				)
+			)
+		);
+		await expect(
+			remoteKeys("https://mixed.cloudflareaccess.com", KID)
+		).resolves.toBeDefined();
+	});
+});
+
+describe("a badly written ACCESS_USERS", () => {
+	it("drops entries it cannot identify rather than throwing or guessing", () => {
+		expect(
+			parseAccessUsers(
+				'[null, {"email":"a@example.com","userId":""}, {"email":"b@example.com","userId":7}, {"email":"c@example.com"}]'
+			)
+		).toStrictEqual([{ email: "c@example.com", userId: "c@example.com" }]);
+	});
 });
 
 function behindAccess(team = TEAM, extra: Record<string, unknown> = {}) {
@@ -365,15 +439,6 @@ function behindAccess(team = TEAM, extra: Record<string, unknown> = {}) {
 		BASIC_AUTH_ACCOUNTS: undefined,
 		...extra,
 	} as never;
-}
-
-function serveKeys() {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn<() => Promise<Response>>(() =>
-			Promise.resolve(Response.json({ keys: [{ ...publicJwk, kid: KID }] }))
-		)
-	);
 }
 
 async function withToken(path: string, extra: Record<string, unknown> = {}) {

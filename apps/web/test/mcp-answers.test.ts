@@ -760,3 +760,197 @@ describe("windows and filters the tools echo", () => {
 		expect(all.data.provenance).toMatchObject({ truncated: false });
 	});
 });
+
+describe("the window every tool reads", () => {
+	it.each([
+		["get_rank_history", { pairId: 1 }],
+		["get_competitors", { pairId: 1 }],
+		["get_keyword_popularity", { appId: APP_ID, storefront: "fr" }],
+		["get_metadata_changes", { appId: APP_ID }],
+		["get_ratings_history", { appId: APP_ID }],
+		["get_collection_health", { appId: APP_ID }],
+	])(
+		"%s refuses one that is impossible or inverted, instead of finding nothing in it",
+		async (tool, args) => {
+			const inverted = await call(tool, {
+				...args,
+				from: isoDay(1),
+				to: isoDay(5),
+			});
+			expect(inverted.isError).toBeTruthy();
+			expect(String(inverted.data.error)).toContain("before it starts");
+
+			for (const from of ["2026-13-01", "2026-02-30"]) {
+				const impossible = await call(tool, { ...args, from });
+				expect(impossible.isError).toBeTruthy();
+				expect(String(impossible.data.error)).toContain("not a calendar date");
+			}
+		}
+	);
+
+	it("counts the default start back from the end asked for, not from today", async () => {
+		await seedRanking({
+			date: isoDay(200),
+			entries: [[7, APP_ID]],
+			id: 9,
+			pairId: 1,
+		});
+		const { data, isError } = await call("get_rank_history", {
+			pairId: 1,
+			to: isoDay(199),
+		});
+		expect(isError).toBeFalsy();
+		expect(data.summary).toMatchObject({ latest: 7, observations: 1 });
+	});
+
+	it("reports the gaps of a very wide window without walking its days", async () => {
+		await seedRanking({ date: "2026-08-01", id: 9, pairId: 1 });
+		const { data } = await call("get_rank_history", {
+			from: "0001-01-01",
+			pairId: 1,
+			to: "9999-12-31",
+		});
+		expect((data.provenance as { gaps: unknown }).gaps).toMatchObject([
+			{ from: "0001-01-01", to: "2026-07-31" },
+			{ from: "2026-08-02", to: "9999-12-31" },
+		]);
+	});
+});
+
+describe("what a capped or partial answer admits to", () => {
+	it("keeps the newest days when daily history is cut", async () => {
+		for (const [id, ago] of [
+			[1, 3],
+			[2, 2],
+			[3, 1],
+		] as const) {
+			await seedRanking({
+				date: isoDay(ago),
+				entries: [[id, APP_ID]],
+				id,
+				pairId: 1,
+			});
+		}
+		const { data } = await call("get_rank_history", {
+			detail: "daily",
+			limit: 2,
+			pairId: 1,
+		});
+		expect(data.points).toStrictEqual([
+			{ date: isoDay(2), position: 2 },
+			{ date: isoDay(1), position: 3 },
+		]);
+		expect(data.provenance).toMatchObject({ truncated: true });
+	});
+
+	it("says how many pairs collection health left out", async () => {
+		const many = Array.from({ length: 299 }, (_, i) => i + 100);
+		await env.DB.batch(
+			many.flatMap((id) => [
+				env.DB.prepare(
+					"INSERT INTO keyword (id, text, normalized, language) VALUES (?1, 'mot ' || ?1, 'mot ' || ?1, 'fr')"
+				).bind(id),
+				env.DB.prepare(
+					`INSERT INTO crawl_pair (id, keyword_id, storefront_code, locale_code, tier, ref_count, next_due_at)
+           VALUES (?1, ?1, 'fr', 'fr-FR', 1, 1, 0)`
+				).bind(id),
+				env.DB.prepare(
+					"INSERT INTO tracked_keyword (user_id, app_id, keyword_id, created_at) VALUES (?1, ?2, ?3, 0)"
+				).bind(USER_ID, APP_ID, id),
+			])
+		);
+		await trackEveryActivePair(USER_ID);
+		const { data } = await call("get_collection_health", { appId: APP_ID });
+		expect(data.coverage).toHaveLength(300);
+		expect(data.provenance).toMatchObject({
+			trackedPairs: 302,
+			truncated: true,
+		});
+		expect((data.provenance as { note: string }).note).toContain(
+			"first 300 of 302"
+		);
+	});
+
+	it("tells a keyword never queried from one Apple has no volume for", async () => {
+		await env.DB.prepare(
+			`INSERT INTO popularity (keyword_id, storefront_code, genre_id, week_start, present, popularity_1_100, fetched_at)
+       VALUES (1, 'fr', 0, '2026-08-02', 0, NULL, 0)`
+		).run();
+		const { data } = await call("get_keyword_popularity", {
+			appId: APP_ID,
+			from: "2026-08-01",
+			storefront: "fr",
+			to: "2026-08-31",
+		});
+		expect(data.provenance).toMatchObject({
+			unmeasuredKeywords: 1,
+			unqueriedKeywords: 1,
+		});
+	});
+
+	it("leaves unscored keywords out of a difficulty ceiling, and counts them", async () => {
+		const { data } = await call("find_keyword_opportunities", {
+			appId: APP_ID,
+			maxDifficulty: 20,
+			storefront: "fr",
+		});
+		expect(data.keywords).toStrictEqual([]);
+		expect(data.provenance).toMatchObject({ unscoredKeywords: 2 });
+	});
+});
+
+describe("a keyword looked up by name", () => {
+	it("matches whichever way its accents were typed", async () => {
+		await env.DB.prepare(
+			"UPDATE keyword SET text = ?1, normalized = ?1 WHERE id = 2"
+		)
+			.bind("caf\u00E9")
+			.run();
+		const { data, isError } = await call("get_rank_history", {
+			keyword: "Cafe\u0301",
+			storefront: "fr",
+		});
+		expect(isError).toBeFalsy();
+		expect(data.pairId).toBe(3);
+	});
+
+	it("asks which pair is meant when one storefront holds the word twice", async () => {
+		await env.DB.batch([
+			env.DB.prepare(
+				"INSERT OR IGNORE INTO locale (code, language) VALUES ('en-GB', 'en')"
+			),
+			// The same word in another language is another keyword row.
+			env.DB.prepare(
+				"INSERT INTO keyword (id, text, normalized, language) VALUES (50, ?1, ?1, 'en')"
+			).bind(KEYWORD_A),
+			env.DB.prepare(
+				`INSERT INTO crawl_pair (id, keyword_id, storefront_code, locale_code, tier, ref_count, next_due_at)
+         VALUES (50, 50, 'fr', 'en-GB', 1, 1, 0)`
+			),
+			env.DB.prepare(
+				"INSERT INTO tracked_keyword (user_id, app_id, keyword_id, created_at) VALUES (?1, ?2, 50, 0)"
+			).bind(USER_ID, APP_ID),
+		]);
+		await trackEveryActivePair(USER_ID);
+		const { data, isError } = await call("get_rank_history", {
+			keyword: KEYWORD_A,
+			storefront: "fr",
+		});
+		expect(isError).toBeTruthy();
+		expect(String(data.error)).toContain("pair 1 (fr-FR), pair 50 (en-GB)");
+	});
+});
+
+describe("a JSON-RPC batch", () => {
+	it("is refused, since one charge covers one call", async () => {
+		const res = await fetchMcp(
+			mcpRequest([callTool("whoami"), callTool("whoami")], token),
+			walled()
+		);
+		expect(res.status).toBe(400);
+		const logged = await env.DB.prepare(
+			"SELECT COUNT(*) AS n FROM mcp_tool_call"
+		).first<{ n: number }>();
+		expect(logged?.n).toBe(0);
+	});
+});

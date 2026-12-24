@@ -17,6 +17,8 @@
 //   3. Aggregates are the default. A year of daily ranks across 150 pairs is
 // tens of thousands of rows; `detail` opts into the raw ones, still capped.
 
+import { normalizeKeyword } from "@apprank/core/normalize/keyword";
+
 import { ownsApp, ownsPair } from "../access";
 import type { Env } from "../env";
 import { DIFFICULTY_BLOCKED, POPULARITY_MEASURABLE } from "../insights";
@@ -70,6 +72,14 @@ function capped<T>(rows: T[], cap: number) {
 	return { rows: rows.slice(0, cap), truncated: rows.length > cap };
 }
 
+/**
+ * The same for a series ordered oldest first, where the end worth keeping is
+ * the newest: cut from the front, a long window lost the days it was asked for.
+ */
+function cappedNewest<T>(rows: T[], cap: number) {
+	return { rows: rows.slice(-cap), truncated: rows.length > cap };
+}
+
 async function requireApp(ctx: ToolContext, appId: number): Promise<void> {
 	if (!(await ownsApp(ctx.db, ctx.principal.userId, appId))) {
 		// Identical whether the app is absent or another operator's.
@@ -87,27 +97,38 @@ async function requirePair(ctx: ToolContext, pairId: number): Promise<void> {
 	}
 }
 
-/** Resolve a keyword + storefront to the crawl pair the caller tracks. */
+/**
+ * Resolve a keyword + storefront to the crawl pair the caller tracks.
+ *
+ * One storefront can index a word under two locales, each with its own ranks.
+ * Then there is no single answer, so the choice goes back to the caller.
+ */
 async function resolvePair(
 	ctx: ToolContext,
 	keyword: string,
 	storefront: string
 ): Promise<number> {
-	const row = await ctx.db
+	const pairs = await ctx.db
 		.prepare(
-			`SELECT cp.id
+			`SELECT DISTINCT cp.id, cp.locale_code
        FROM tracked_keyword tk
        JOIN keyword k ON k.id = tk.keyword_id
        ${TRACKED_PAIRS}
          AND cp.storefront_code = ?2
        WHERE tk.user_id = ?3 AND k.normalized = ?1
-       ORDER BY cp.ref_count DESC LIMIT 1`
+       ORDER BY cp.id`
 		)
-		.bind(keyword.toLowerCase().trim(), storefront, ctx.principal.userId)
-		.first<{ id: number }>();
+		.bind(normalizeKeyword(keyword), storefront, ctx.principal.userId)
+		.all<{ id: number; locale_code: string }>();
+	const [row, ...others] = pairs.results;
 	if (!row) {
 		throw new NotFoundError(
 			`You do not track "${keyword}" in storefront "${storefront}".`
+		);
+	}
+	if (others.length > 0) {
+		throw new InvalidArgumentsError(
+			`You track "${keyword}" in storefront "${storefront}" more than once: ${pairs.results.map((p) => `pair ${p.id} (${p.locale_code})`).join(", ")}. Pass pairId to say which.`
 		);
 	}
 	return row.id;
@@ -118,9 +139,33 @@ interface Window {
 	to: string;
 }
 
-/** Default window when the caller names neither end. */
+/** A real calendar day: `Date.parse` alone rolls 31 November into December. */
+function isCalendarDay(value: string): boolean {
+	const at = Date.parse(value);
+	return Number.isFinite(at) && isoDay(0, at) === value;
+}
+
+/**
+ * The window asked for, `fallbackDays` long up to its end when no start is
+ * named, or a refusal the caller can act on.
+ *
+ * An impossible window matches no row, and every tool would then report that
+ * emptiness as missing data.
+ */
 function window(from?: string, to?: string, fallbackDays = 30): Window {
-	return { from: from ?? isoDay(fallbackDays), to: to ?? isoDay(0) };
+	const end = to ?? isoDay(0);
+	for (const day of [end, from ?? end]) {
+		if (!isCalendarDay(day)) {
+			throw new InvalidArgumentsError(`"${day}" is not a calendar date.`);
+		}
+	}
+	const start = from ?? isoDay(fallbackDays, Date.parse(end));
+	if (start > end) {
+		throw new InvalidArgumentsError(
+			`The window ends (${end}) before it starts (${start}).`
+		);
+	}
+	return { from: start, to: end };
 }
 
 // ---------------------------------------------------------------------------
@@ -257,16 +302,6 @@ const REPORT_MAX_DAYS = 400;
  */
 function reportDays(w: Window): number {
 	const days = Math.round((Date.parse(w.to) - Date.parse(w.from)) / 86_400_000);
-	if (!Number.isFinite(days)) {
-		throw new InvalidArgumentsError(
-			`"${w.from}" to "${w.to}" is not a pair of calendar dates.`
-		);
-	}
-	if (days < 0) {
-		throw new InvalidArgumentsError(
-			`The window ends (${w.to}) before it starts (${w.from}).`
-		);
-	}
 	if (days + 1 > REPORT_MAX_DAYS) {
 		throw new InvalidArgumentsError(
 			`The window spans ${days + 1} days; the report reads at most ${REPORT_MAX_DAYS}. Narrow it, or call get_rank_history per keyword.`
@@ -447,7 +482,7 @@ export async function getRankHistory(
 	)
 		.filter((r) => r.observed_date <= w.to)
 		.map((r) => ({ date: r.observed_date, position: r.position }));
-	const { rows: limited, truncated } = capped(points, limit);
+	const { rows: limited, truncated } = cappedNewest(points, limit);
 
 	return {
 		data: {
@@ -527,7 +562,7 @@ export async function getCompetitors(
 	).filter((r) => r.observed_date <= w.to);
 
 	if (args.detail === "daily") {
-		const { rows: limited, truncated } = capped(entries, limit);
+		const { rows: limited, truncated } = cappedNewest(entries, limit);
 		return {
 			data: {
 				pairId,
@@ -644,17 +679,19 @@ export async function getKeywordPopularity(
 		args.keyword
 	);
 	const { rows, truncated } = capped(series, limit);
-	const unmeasured = rows.filter((s) => !s.everMeasured).length;
+	const unqueried = rows.filter((s) => s.points.length === 0).length;
+	const unmeasured = rows.filter((s) => !s.everMeasured).length - unqueried;
 
 	return {
 		data: {
 			keywords: rows,
 			provenance: {
-				note: `Apple Ads publishes popularity weekly and covers only about the top 500 terms per storefront and top-level genre. ${unmeasured} of ${rows.length} keywords here have no published volume in this window. That is absence of data, never a measurement of zero demand.`,
+				note: `Apple Ads publishes popularity weekly and covers only about the top 500 terms per storefront and top-level genre. ${popularityNote(unmeasured, unqueried, rows.length) ?? "Every keyword here has a published volume in this window."}`,
 				requested: w,
 				storefront: args.storefront,
 				truncated,
 				unmeasuredKeywords: unmeasured,
+				unqueriedKeywords: unqueried,
 			},
 		},
 		rowCount: rows.length,
@@ -673,10 +710,11 @@ export async function getMetadataChanges(
 	await requireApp(ctx, args.appId);
 	const w = window(args.from, args.to, 180);
 	const limit = clamp(args.limit, CAPS.metadata);
-	const [changes, localizations] = await Promise.all([
-		metadataChanges(ctx.db, args.appId, w.from, w.to, limit),
+	const [found, localizations] = await Promise.all([
+		metadataChanges(ctx.db, args.appId, w.from, w.to, limit + 1),
 		appLocalizations(ctx.db, args.appId),
 	]);
+	const { rows: changes, truncated } = cappedNewest(found, limit);
 	return {
 		data: {
 			changes,
@@ -684,6 +722,7 @@ export async function getMetadataChanges(
 			provenance: {
 				note: "One row per detected change, not per sighting: the collector stores a new version only when the content hash differs. A rank move is only interpretable against the release that might have caused it.",
 				requested: w,
+				truncated,
 			},
 		},
 		rowCount: changes.length,
@@ -712,6 +751,7 @@ export async function findKeywordOpportunities(
 	});
 	const limit = clamp(args.limit, CAPS.opportunities);
 
+	let unscored = 0;
 	const matching = report.rows.filter((r) => {
 		if (args.lane && r.verdict?.opportunity !== args.lane) {
 			return false;
@@ -732,11 +772,13 @@ export async function findKeywordOpportunities(
 		) {
 			return false;
 		}
-		if (
-			args.maxDifficulty !== undefined &&
-			(r.difficulty?.score ?? 0) > args.maxDifficulty
-		) {
-			return false;
+		if (args.maxDifficulty !== undefined) {
+			// Unscored is unknown, not easy.
+			if (!r.difficulty) {
+				unscored += 1;
+				return false;
+			}
+			return r.difficulty.score <= args.maxDifficulty;
 		}
 		return true;
 	});
@@ -748,6 +790,8 @@ export async function findKeywordOpportunities(
 			provenance: {
 				note: "Brand keywords are excluded unless includeBrand is true: you should already rank first on your own name, and mixing brand terms into the average flatters the picture.",
 				truncated,
+				// Left out of a maxDifficulty filter for want of a score.
+				unscoredKeywords: unscored,
 			},
 			thresholds: {
 				difficultyBlocked: DIFFICULTY_BLOCKED,
@@ -847,7 +891,7 @@ export async function getRatingsHistory(
 	);
 
 	if (args.detail === "daily") {
-		const { rows, truncated } = capped(all, limit);
+		const { rows, truncated } = cappedNewest(all, limit);
 		return {
 			data: { provenance: { requested: w, truncated }, snapshots: rows },
 			rowCount: rows.length,
@@ -931,7 +975,8 @@ export async function getCollectionHealth(
 	const w = window(args.from, args.to);
 	const pairs = await ctx.db
 		.prepare(
-			`SELECT cp.id, k.text AS keyword, cp.storefront_code
+			`SELECT cp.id, k.text AS keyword, cp.storefront_code,
+              COUNT(*) OVER () AS total
        FROM tracked_keyword tk
        JOIN keyword k ON k.id = tk.keyword_id
        ${TRACKED_PAIRS}
@@ -940,7 +985,14 @@ export async function getCollectionHealth(
        LIMIT ?3`
 		)
 		.bind(args.appId, ctx.principal.userId, CAPS.keywords)
-		.all<{ id: number; keyword: string; storefront_code: string }>();
+		.all<{
+			id: number;
+			keyword: string;
+			storefront_code: string;
+			total: number;
+		}>();
+	const total = pairs.results[0]?.total ?? 0;
+	const truncated = total > pairs.results.length;
 
 	const byPair = await pairsCoverage(
 		ctx.db,
@@ -963,10 +1015,19 @@ export async function getCollectionHealth(
 			provenance: {
 				degradedPairs: degraded.length,
 				note:
-					degraded.length > 0
-						? `${degraded.length} of ${coverage.length} tracked pairs have degraded coverage in this window. Rank comparisons across those pairs are not evidence of rank change.`
-						: null,
+					[
+						degraded.length > 0
+							? `${degraded.length} of ${coverage.length} tracked pairs have degraded coverage in this window. Rank comparisons across those pairs are not evidence of rank change.`
+							: null,
+						truncated
+							? `Only the first ${coverage.length} of ${total} tracked pairs, by keyword, were checked. The rest are unknown, not healthy.`
+							: null,
+					]
+						.filter((part) => part !== null)
+						.join(" ") || null,
 				requested: w,
+				trackedPairs: total,
+				truncated,
 			},
 		},
 		rowCount: coverage.length,

@@ -174,38 +174,30 @@ async function pairsObservations(
 	return out;
 }
 
-/** Every run of consecutive calendar days with no observation. */
+/**
+ * Every run of consecutive calendar days with no observation.
+ *
+ * Walks the observations, not the calendar: the window is the caller's, and a
+ * day-by-day walk of a wide one, once per pair, outran the free tier's 10 ms.
+ */
 function calendarGaps(dates: string[], from: string, to: string): Gap[] {
-	const seen = new Set(dates);
 	const gaps: Gap[] = [];
-	const start = Date.parse(from);
-	const end = Date.parse(to);
-	let openedAt: string | null = null;
-	let previous: string | null = null;
-
-	for (let t = start; t <= end; t += DAY_MS) {
-		const day = new Date(t).toISOString().slice(0, 10);
-		if (seen.has(day)) {
-			if (openedAt && previous) {
-				gaps.push({
-					days: daysBetween(openedAt, previous),
-					from: openedAt,
-					to: previous,
-				});
-			}
-			openedAt = null;
-		} else {
-			openedAt ??= day;
-			previous = day;
+	const close = (start: number, end: number) => {
+		if (start <= end) {
+			gaps.push({
+				days: Math.round((end - start) / DAY_MS) + 1,
+				from: isoDay(0, start),
+				to: isoDay(0, end),
+			});
 		}
+	};
+	let next = Date.parse(from);
+	for (const observed of dates.toSorted()) {
+		const at = Date.parse(observed);
+		close(next, at - DAY_MS);
+		next = Math.max(next, at + DAY_MS);
 	}
-	if (openedAt && previous) {
-		gaps.push({
-			days: daysBetween(openedAt, previous),
-			from: openedAt,
-			to: previous,
-		});
-	}
+	close(next, Date.parse(to));
 	return gaps;
 }
 

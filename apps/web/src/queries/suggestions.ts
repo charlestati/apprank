@@ -2,6 +2,8 @@
 // tracks the app it concerns, so the user id is part of every statement rather
 // than a check performed beside one.
 
+import { normalizeKeyword } from "@apprank/core/normalize/keyword";
+
 export function listSuggestions(db: D1Database, userId: string) {
 	return db
 		.prepare(
@@ -37,6 +39,9 @@ function promotion(payload: string): PromoteKeyword | null {
 	}
 }
 
+const accepted = (id: string) =>
+	`EXISTS (SELECT 1 FROM suggestion WHERE id = ${id} AND status = 'accepted')`;
+
 /**
  * The rows that start collecting a keyword, in the order the foreign keys need.
  *
@@ -48,27 +53,34 @@ function promotion(payload: string): PromoteKeyword | null {
  * `INSERT OR IGNORE` throughout because two operators may accept the same
  * suggestion, and because a pair retired earlier must come back as itself
  * rather than as a second row with no history.
+ *
+ * Every write holds only if the suggestion ended up accepted. Two tabs can both
+ * read it as pending; when a dismissal commits first, the acceptance changes no
+ * status and must not start a crawl either.
  */
 function promotionWrites(
 	db: D1Database,
 	userId: string,
+	suggestionId: number,
 	p: PromoteKeyword
 ): D1PreparedStatement[] {
-	const normalized = p.term.toLowerCase().normalize("NFC").trim();
+	const normalized = normalizeKeyword(p.term);
 	const keywordId =
 		"(SELECT id FROM keyword WHERE normalized = ?1 AND language = ?2)";
 	return [
 		db
 			.prepare(
-				"INSERT OR IGNORE INTO keyword (text, normalized, language) VALUES (?1, ?1, ?2)"
+				`INSERT OR IGNORE INTO keyword (text, normalized, language)
+         SELECT ?1, ?1, ?2 WHERE ${accepted("?3")}`
 			)
-			.bind(normalized, p.language),
+			.bind(normalized, p.language, suggestionId),
 		db
 			.prepare(
 				`INSERT OR IGNORE INTO crawl_pair (keyword_id, storefront_code, locale_code, tier, ref_count, interval_hours, next_due_at, volatility)
-         SELECT ${keywordId}, ?3, ?4, 1, 1, 24, unixepoch() * 1000, 0`
+         SELECT ${keywordId}, ?3, ?4, 1, 1, 24, unixepoch() * 1000, 0
+          WHERE ${accepted("?5")}`
 			)
-			.bind(normalized, p.language, p.storefront, p.locale),
+			.bind(normalized, p.language, p.storefront, p.locale, suggestionId),
 		db
 			.prepare(
 				// Only a retired pair is touched. `scripts/track` reads ref_count as
@@ -76,15 +88,15 @@ function promotionWrites(
 				// every acceptance and flatten a count someone else maintains.
 				`UPDATE crawl_pair SET ref_count = 1
           WHERE keyword_id = ${keywordId} AND storefront_code = ?3 AND locale_code = ?4
-            AND ref_count = 0`
+            AND ref_count = 0 AND ${accepted("?5")}`
 			)
-			.bind(normalized, p.language, p.storefront, p.locale),
+			.bind(normalized, p.language, p.storefront, p.locale, suggestionId),
 		db
 			.prepare(
 				`INSERT OR IGNORE INTO tracked_keyword (user_id, app_id, keyword_id, created_at)
-         SELECT ?5, ?3, ${keywordId}, ?4`
+         SELECT ?5, ?3, ${keywordId}, ?4 WHERE ${accepted("?6")}`
 			)
-			.bind(normalized, p.language, p.appId, Date.now(), userId),
+			.bind(normalized, p.language, p.appId, Date.now(), userId, suggestionId),
 		db
 			.prepare(
 				// The storefront this answer was for, recorded against this user's
@@ -92,7 +104,8 @@ function promotionWrites(
 				// where, and everything reading the tracked set had to guess.
 				`INSERT OR IGNORE INTO tracked_keyword_storefront (tracked_keyword_id, storefront_code, locale_code, created_at)
          SELECT tk.id, ?3, ?4, ?5 FROM tracked_keyword tk
-          WHERE tk.user_id = ?6 AND tk.app_id = ?7 AND tk.keyword_id = ${keywordId}`
+          WHERE tk.user_id = ?6 AND tk.app_id = ?7 AND tk.keyword_id = ${keywordId}
+            AND ${accepted("?8")}`
 			)
 			.bind(
 				normalized,
@@ -101,7 +114,8 @@ function promotionWrites(
 				p.locale,
 				Date.now(),
 				userId,
-				p.appId
+				p.appId,
+				suggestionId
 			),
 	];
 }
@@ -148,7 +162,7 @@ export async function setSuggestionStatus(
 				"UPDATE suggestion SET status = ?1 WHERE id = ?2 AND user_id = ?3 AND status = 'pending'"
 			)
 			.bind(status, id, userId),
-		...(p ? promotionWrites(db, userId, p) : []),
+		...(p ? promotionWrites(db, userId, id, p) : []),
 	]);
 	return updated?.meta.changes ?? 0;
 }
