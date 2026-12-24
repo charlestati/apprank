@@ -96,7 +96,7 @@ seeds live in `packages/core/seeds/local/` (also gitignored).
 
 ## Conventions
 
-- **pnpm only** (v12, pinned in `packageManager`; Node 24 in `.node-version`).
+- **pnpm only** (v12, pinned in `packageManager`; Node 26 in `.node-version`).
   `pnpm-workspace.yaml` sets `minimumReleaseAge: 10080`, so packages must be a
   week old, so pick versions accordingly or the install fails with
   `ERR_PNPM_NO_MATCHING_VERSION`. Every dependency is an exact pin

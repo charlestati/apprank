@@ -68,7 +68,7 @@ export async function metadataChanges(
 		if (date < from) {
 			continue;
 		}
-		const previous = i > 0 ? ordered[i - 1] : undefined;
+		const previous = ordered[i - 1];
 		const changed = previous
 			? TRACKED_FIELDS.filter(
 					([column]) => row[column] !== previous[column]

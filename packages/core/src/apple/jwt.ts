@@ -11,7 +11,7 @@ function base64url(data: Uint8Array | string): string {
 	return btoa(bin)
 		.replaceAll("+", "-")
 		.replaceAll("/", "_")
-		.replace(/=+$/u, "");
+		.replace(/[=]+$/u, "");
 }
 
 /** Import a PEM-encoded PKCS#8 EC P-256 private key (.p8 file contents). */

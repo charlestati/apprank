@@ -75,10 +75,6 @@ Owner: [dashboard rules](.claude/rules/dashboard.md).
       disables scheduled workflows in a public repository after 60 days without
       activity (documented in the deploy guide, not yet guarded).
 - [ ] [investigate] The collect job runs `main` whether or not CI passed on it.
-- [ ] Drop each transitive `overrides` entry in `pnpm-workspace.yaml` (`undici`,
-      `zod`, `happy-dom`, `body-parser`, `qs`, `fast-uri`) once its parent ships
-      the patched version, and re-check GHSA-gcqx-w48m-w2h4 (`deepmerge`,
-      through `ultracite`) by 2027-01-20.
 - [ ] Decide whether to rewrite history for the tracked keyword that commit
       `1deb689` put in `scripts/local-refresh/verify.sh`; the working tree is
       clean, the history is not.
@@ -90,13 +86,12 @@ Owner: [dashboard rules](.claude/rules/dashboard.md).
 
 ## Repository
 
-- [ ] Close Dependabot PRs #13 to #18 once the dependency refresh is on `main`;
-      it ships every version they propose, or a newer one.
-- [ ] Move to Node 26 once it enters LTS (scheduled for 2026-10-28): bump
-      `.node-version`, `engines` and `@types/node`, then run `pnpm run ci`.
-- [ ] Re-check GHSA-vfj7-8cjw-p6xm (`braces`, reached through `ultracite`) by
-      2027-01-20, and drop its `audit.ignore` entry once a patched release or an
-      `ultracite` without it exists.
+- [ ] Close Dependabot PRs #14, #28 and #37 to #40 once the December 2026
+      refresh is on `main`; it ships every version they propose, or a newer one.
+- [ ] Move to Hono 5 at 5.0.5 or later once it is a week old (2026-12-29); 5.0.3
+      and earlier carry advisories. First check that `@modelcontextprotocol/sdk`
+      accepts it, since its `hono ^4` range would otherwise bundle a second
+      copy. Hono 4 gets security fixes until the end of April 2027.
 - [ ] Drop the `@esbuild-kit/core-utils>esbuild` override once `drizzle-kit`
       stops depending on the deprecated `@esbuild-kit` loader.
 - [ ] Generate each `wrangler.local.jsonc` from the committed template plus the

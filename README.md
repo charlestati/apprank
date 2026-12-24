@@ -56,7 +56,7 @@ pnpm rebuild:d1    # rebuild D1 from the R2 archive
 and runs the tests on push. pnpm skips that step when an install has nothing to
 do, so a clone that was already installed needs `pnpm run prepare` once.
 
-Node 24+, pnpm 12+. `AGENTS.md` is the working context for coding agents.
+Node 26, pnpm 12+. `AGENTS.md` is the working context for coding agents.
 
 ## License
 

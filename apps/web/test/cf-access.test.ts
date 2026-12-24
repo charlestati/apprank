@@ -80,7 +80,7 @@ function b64url(bytes: Uint8Array | string): string {
 	return btoa(raw)
 		.replaceAll("+", "-")
 		.replaceAll("/", "_")
-		.replace(/=+$/u, "");
+		.replace(/[=]+$/u, "");
 }
 
 const now = () => Math.floor(Date.now() / 1000);

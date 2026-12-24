@@ -26,14 +26,14 @@
 		"ci": "pnpm lint && pnpm knip && pnpm typecheck && pnpm coverage && pnpm test:scripts"
 	},
 	"devDependencies": {
-		"knip": "6.41.0",
-		"oxfmt": "0.73.0",
-		"oxlint": "1.88.0",
+		"knip": "6.56.2",
+		"oxfmt": "0.83.0",
+		"oxlint": "1.98.0",
 		"typescript": "catalog:",
-		"ultracite": "8.0.0"
+		"ultracite": "8.3.2"
 	},
 	"engines": {
-		"node": ">=24.0.0 <25"
+		"node": ">=26.0.0 <27"
 	},
-	"packageManager": "pnpm@12.13.0"
+	"packageManager": "pnpm@12.30.1"
 }
