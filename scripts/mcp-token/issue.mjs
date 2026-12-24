@@ -40,7 +40,7 @@ if (!(userId && name)) {
 		"usage: node scripts/mcp-token/issue.mjs --user <userId> --name <client-name>\n" +
 			"                                       [--days 365] [--scopes read:all]\n\n" +
 			"  --user must match tracked_app.user_id, the same durable identity as\n" +
-			"            the userId in BASIC_AUTH_ACCOUNTS, not the username.\n" +
+			"            the userId in ACCESS_USERS or BASIC_AUTH_ACCOUNTS, not the username.\n" +
 			"  --name    which client this is, so you can tell two credentials apart\n" +
 			"            later and revoke the right one."
 	);
@@ -48,6 +48,25 @@ if (!(userId && name)) {
 }
 if (!/^[a-z0-9][a-z0-9-]{1,40}$/u.test(name)) {
 	console.error("--name must be lowercase letters, digits and hyphens.");
+	process.exit(1);
+}
+// What the tools in apps/web/src/mcp/server.ts ask for. A scope no tool knows
+// is stored without complaint and then refused everywhere.
+const SCOPES = new Set([
+	"read:all",
+	"read:charts",
+	"read:health",
+	"read:metadata",
+	"read:popularity",
+	"read:rankings",
+	"read:ratings",
+	"read:reviews",
+]);
+const unknown = scopes.filter((s) => !SCOPES.has(s));
+if (scopes.length === 0 || unknown.length > 0) {
+	console.error(
+		`--scopes takes any of ${[...SCOPES].join(", ")}${unknown.length > 0 ? `; not ${unknown.join(", ")}` : ""}.`
+	);
 	process.exit(1);
 }
 if (!(Number.isFinite(days) && days > 0)) {
@@ -77,7 +96,7 @@ Connect Claude Code (user scope, never a committed .mcp.json, this repo is publi
     https://<your-app-url>/mcp \\
     --header "Authorization: Bearer ${token}"
 
-Revoke it later (by its id, ${id}: the name is only unique per user):
+Revoke it later (by its id, ${id}: the name is only unique per user; drop --remote for a local database):
 
   ${revokeCommand(id)}
 `);

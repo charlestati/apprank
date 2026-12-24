@@ -121,15 +121,18 @@ database has not met, which the next live crawl fills in. It also reads the two
 `ads/` prefixes and writes `popularity` and `seed_term`.
 
 Every statement is gap-filling, so a row the collector wrote with better
-provenance is never replaced. Two things it deliberately does not do. It writes
-no `present = 0` rows: the archive holds Apple's answers, not our questions, so
-it cannot say which keywords were tracked in a given week and a rebuilt absence
-would be a guess wearing an observation's clothes. And it skips any
-`ads/popularity/` object whose key names the category without the genre id,
-counting them as it goes, because `PRODUCTIVITY_UTILITIES` maps back to two
-genres. The remaining observation tables (metadata, reviews, ratings, charts)
-are recoverable in principle but no script does it, so treat a D1 prune as
-reversible only for ranks and popularity.
+provenance is never replaced. `seed_term` is the exception: it is keyed by month
+and carries no week, so the latest archived week wins, and a rebuild whose range
+ends before the month's last collected week sets those ranks back until the next
+pull. Two things it deliberately does not do. It writes no `present = 0` rows:
+the archive holds Apple's answers, not our questions, so it cannot say which
+keywords were tracked in a given week and a rebuilt absence would be a guess
+wearing an observation's clothes. And it skips any `ads/popularity/` object
+whose key names the category without the genre id, counting them as it goes,
+because `PRODUCTIVITY_UTILITIES` maps back to two genres. The remaining
+observation tables (metadata, reviews, ratings, charts) are recoverable in
+principle but no script does it, so treat a D1 prune as reversible only for
+ranks and popularity.
 
 ## Release markers
 

@@ -78,6 +78,9 @@ function validateApp(app, where) {
 	if (!Number.isSafeInteger(appId) || appId <= 0) {
 		errors.push(`${where}: appId must be a positive integer`);
 	}
+	if (typeof app?.name !== "string" || app.name.trim() === "") {
+		errors.push(`${where}: name is missing`);
+	}
 	if (typeof app?.language !== "string" || app.language.trim() === "") {
 		errors.push(`${where}: language is missing`);
 	}
@@ -344,6 +347,34 @@ function holdApp(state, userId, { appId, language, name }) {
 }
 
 /**
+ * Tracked apps the file no longer names, for the users it does.
+ *
+ * Every lookup, review and chart target starts from `tracked_app`, so an app
+ * whose keywords were all pruned went on being fetched daily, unmentioned.
+ */
+function settleDroppedApps(state, wantedApps, out) {
+	const { listedUsers, prune, statements, summary, warnings } = out;
+	for (const t of state.trackedApps) {
+		if (
+			!listedUsers.has(t.user_id) ||
+			wantedApps.has(`${t.user_id}|${t.app_id}`)
+		) {
+			continue;
+		}
+		if (prune) {
+			statements.push(
+				`DELETE FROM tracked_app WHERE user_id = ${sqlString(t.user_id)} AND app_id = ${t.app_id};`
+			);
+			summary.appsRemoved += 1;
+		} else {
+			warnings.push(
+				`${t.user_id}, app ${t.app_id}: tracked but not in the file, so its lookups, reviews and charts are still collected; --prune stops them`
+			);
+		}
+	}
+}
+
+/**
  * @param config  { [userId]: { apps: [{ appId, name, language, storefronts,
  * keywords }] } }, a list, because one person routinely ships more than one
  * app and `tracked_app` has always been keyed (user_id, app_id).
@@ -374,6 +405,7 @@ export function planChanges(
 	const unlisted = [];
 	const summary = {
 		apps: 0,
+		appsRemoved: 0,
 		keywordsAdded: 0,
 		pairsActivated: 0,
 		pairsRetired: 0,
@@ -411,6 +443,7 @@ export function planChanges(
 	// Every track and tracked storefront the config asks for, and every pair.
 	const wanted = { storefronts: new Set(), tracks: new Set() };
 	const wantedPairs = new Map();
+	const wantedApps = new Set();
 
 	for (const [userId, entry] of Object.entries(config)) {
 		// Keys beginning with an underscore are notes for whoever edits the file,
@@ -424,6 +457,7 @@ export function planChanges(
 		for (const app of apps) {
 			const { appId, language, storefronts, keywords } = app;
 			summary.apps += 1;
+			wantedApps.add(`${userId}|${appId}`);
 
 			statements.push(...holdApp(state, userId, app));
 
@@ -486,6 +520,14 @@ export function planChanges(
 		statements,
 		summary,
 		unlisted,
+	});
+
+	settleDroppedApps(state, wantedApps, {
+		listedUsers,
+		prune,
+		statements,
+		summary,
+		warnings,
 	});
 
 	const activePair = new Map(
@@ -554,6 +596,11 @@ function mutableEntriesOf(config, userId) {
 	return config[userId].apps;
 }
 
+/** `appId` may be written as a string, which `validateConfig` accepts too. */
+function sameApp(entry, row) {
+	return Number(entry.appId) === row.app_id;
+}
+
 function sameSet(a, b) {
 	return a.length === b.length && a.every((s) => b.includes(s));
 }
@@ -613,7 +660,7 @@ export function pullConfig(config, state) {
 			entriesOf(next, t.user_id)
 				.filter(
 					(e) =>
-						e.appId === t.app_id &&
+						sameApp(e, t) &&
 						e.language === t.language &&
 						(e.keywords ?? []).some((k) => normalize(k) === t.normalized)
 				)
@@ -626,7 +673,7 @@ export function pullConfig(config, state) {
 		const entries = mutableEntriesOf(next, t.user_id);
 		let entry = entries.find(
 			(e) =>
-				e.appId === t.app_id &&
+				sameApp(e, t) &&
 				e.language === t.language &&
 				sameSet(e.storefronts ?? [], missing)
 		);

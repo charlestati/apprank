@@ -15,8 +15,8 @@ const sql = (v) => `'${String(v).replaceAll("'", "''")}'`;
  */
 const shell = (v) => `'${String(v).replaceAll("'", "'\\''")}'`;
 
-const execute = (statement) =>
-	`cd apps/web && npx wrangler d1 execute apprank -c wrangler.local.jsonc --command \\\n    ${shell(statement)}`;
+const execute = (statement, target = "") =>
+	`cd apps/web && npx wrangler d1 execute apprank ${target}-c wrangler.local.jsonc --command \\\n    ${shell(statement)}`;
 
 function insertStatement({
 	expiresAt,
@@ -41,4 +41,6 @@ function revokeStatement(id) {
 export const insertCommand = (credential) =>
 	execute(insertStatement(credential));
 
-export const revokeCommand = (id) => execute(revokeStatement(id));
+// Remote by default: pasted against the local database it matches no row, says
+// it succeeded, and leaves a leaked token working.
+export const revokeCommand = (id) => execute(revokeStatement(id), "--remote ");

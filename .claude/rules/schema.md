@@ -52,7 +52,7 @@ indexes only the top 10 and any tracked app, because a row per position would be
   same way and verify by applying it to an empty database and diffing that
   database's own export against production's.
 - **There is no user table, and no session tables.** Identity is the `userId` in
-  the `BASIC_AUTH_ACCOUNTS` secret, and every `user_id` column is opaque text
-  with no foreign key. A session-based auth library costs roughly 1.9 MB of
-  Worker bundle to serve a handful of accounts that never change, so do not
-  reach for one unless self-service signup becomes a real requirement.
+  the `ACCESS_USERS` or `BASIC_AUTH_ACCOUNTS` secret, and every `user_id` column
+  is opaque text with no foreign key. A session-based auth library costs roughly
+  1.9 MB of Worker bundle to serve a handful of accounts that never change, so
+  do not reach for one unless self-service signup becomes a real requirement.

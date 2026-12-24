@@ -82,7 +82,8 @@ over WebCrypto, algorithm pinned, `aud`, `iss`, `exp` checked, keys fetched from
 the team's certs endpoint and cached per isolate) rather than trusting that
 Access was in front: a preview URL or a later hostname may not be. The email
 maps to a `userId` through `ACCESS_USERS`; an email Access admits but the list
-does not name gets 403. A certs fetch that fails is a 503, not a 401. On
+does not name gets 403. A certs fetch that fails falls back to the keys already
+held, for a day at most; with none that match it is a 503, not a 401. On
 `workers.dev`, Access covers the whole hostname, so `/mcp` and `/api/health`
 need a second deployment without Access, a custom domain with path-scoped Bypass
 apps, or a service token; `docs/access.md` has all three.

@@ -4,7 +4,7 @@
 		"The database is the truth: pnpm track --pull adds what the dashboard accepted.",
 		"Removing a keyword needs pnpm track --prune; a plain run only ever adds.",
 		"The top-level key is the userId. It MUST match the userId in the",
-		"BASIC_AUTH_ACCOUNTS secret, or that person signs in and sees nothing.",
+		"ACCESS_USERS or BASIC_AUTH_ACCOUNTS secret, or that person signs in and sees nothing.",
 		"storefronts x keywords is your whole daily fetch and write volume.",
 		"A storefront the reference data holds inactive (us, gb, es and others as",
 		"seeded) collects ranks only. pnpm track warns about each one listed here;",

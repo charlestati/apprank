@@ -21,10 +21,11 @@ node scripts/mcp-token/issue.mjs --user admin --name laptop
 # prints the token, the INSERT to apply, and the claude mcp add line
 ```
 
-`--user` is the durable `userId` from `BASIC_AUTH_ACCOUNTS`, not the username.
-`--name` tells two credentials apart later. Optional: `--days 365`, and
-`--scopes` with any of `read:all`, `read:rankings`, `read:popularity`,
-`read:metadata`, `read:charts`, `read:reviews`, `read:ratings`, `read:health`.
+`--user` is the durable `userId` from `ACCESS_USERS` or `BASIC_AUTH_ACCOUNTS`,
+not the email or username. `--name` tells two credentials apart later. Optional:
+`--days 365`, and `--scopes` with any of `read:all`, `read:rankings`,
+`read:popularity`, `read:metadata`, `read:charts`, `read:reviews`,
+`read:ratings`, `read:health`.
 
 Connect at user scope, never a committed `.mcp.json`:
 
@@ -37,6 +38,7 @@ claude mcp add --scope user --transport http apprank \
 Revoke or rotate, effective on the next call:
 
 ```sh
+cd apps/web
 npx wrangler d1 execute apprank --remote -c wrangler.local.jsonc --command \
   "UPDATE mcp_credential SET revoked_at = unixepoch() * 1000 WHERE id = '<id>'"
 ```

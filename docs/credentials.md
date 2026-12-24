@@ -29,10 +29,13 @@ impossible by design, so rotation always means overwriting, never comparing.
 Most secrets live in one place, so `wrangler secret put` is the whole procedure.
 Two are exceptions.
 
-**`ADMIN_TOKEN` lives in three places and all of them must match**, because it
-is both sides of the same check: `wrangler dev` reads `.dev.vars` to tell the
-Worker what to expect, and `scripts/local-refresh/refresh.sh` reads the same
-file to build its `Authorization` header.
+**`ADMIN_TOKEN` lives in three places**: the deployed Worker, the local
+`.dev.vars`, and the GitHub secret. A local or scheduled run checks itself
+against its own copy: `wrangler dev` reads `.dev.vars` to tell the Worker what
+to expect, and `scripts/local-refresh/refresh.sh` reads the same file (written
+from the GitHub secret on a runner) to build its `Authorization` header. So a
+stale copy breaks no run, but it stays a valid token wherever it is still in
+place: rotate all three.
 
 ```sh
 openssl rand -base64 24        # generate the new value
@@ -47,10 +50,9 @@ printf 'ADMIN_TOKEN=%s\n' 'THE_NEW_VALUE' > .dev.vars
 # 3. GitHub, by hand: Settings → Secrets and variables → Actions
 ```
 
-Do them in that order. Between the first and the last, workflow runs will 401,
-so rotate outside the collection window. Verify with the old value (expect
-`401`) and the new one against `?job=cadence`, which recomputes from data
-already held and costs no Apple traffic.
+Rotate outside the collection window. Verify the deployed Worker with the old
+value (expect `401`) and the new one against `?job=cadence`, which recomputes
+from data already held and costs no Apple traffic.
 
 **`BASIC_AUTH_ACCOUNTS` carries identity, not just a password.** The `userId`
 field is what `tracked_app.user_id` and every ownership check compare against,

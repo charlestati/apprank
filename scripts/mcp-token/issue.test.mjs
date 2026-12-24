@@ -5,7 +5,7 @@
 // table. What the operator pastes is the contract, not the text on screen.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -107,4 +107,19 @@ test("revoking one user's credential leaves another user's of the same name alon
 		{ revoked: 0, user_id: "bob" },
 	]);
 	assert.notEqual(alice.id, bob.id);
+});
+
+test("the revoke command reaches the deployed database", () => {
+	const { revoke } = issue("--user", "admin", "--name", "laptop");
+	assert.match(revoke, / --remote /u);
+});
+
+test("a scope no tool asks for is refused", () => {
+	const { status, stderr } = spawnSync(
+		"node",
+		[ISSUE, "--user", "admin", "--name", "ci", "--scopes", "read:ranking"],
+		{ encoding: "utf-8" }
+	);
+	assert.equal(status, 1);
+	assert.match(stderr, /not read:ranking\./u);
 });

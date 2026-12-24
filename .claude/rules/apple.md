@@ -131,15 +131,15 @@ paths:
   "Games/Word" would claim precision Apple does not provide.
 - **The genres worked in are the tracked apps' own, never a constant.** Both the
   Ads pull and the chart pull derive from the distinct `app.primary_genre_id` of
-  tracked apps (`trackedGenreIds` in `index.ts`), overridable per deployment
-  through the `ads:focus_genres` and `chart_genres` `collector_state` keys. A
-  hardcoded list is wrong for every operator outside that category, and it was
-  hardcoded to five Games sub-genres once. Empty is a real answer: a fresh
-  deploy has looked nothing up yet, and under `COLLECTION_MODE=credentialed`
-  that lookup runs from the Actions runner, so the column stays null for a
-  while. The Ads pull is then skipped and only the storefront-wide chart
-  (`genreId: null`) runs, because guessing a category would write popularity for
-  terms nobody tracks.
+  tracked apps (`trackedGenreIds` in `lib/fanout.ts`), overridable per
+  deployment through the `ads:focus_genres` and `chart_genres` `collector_state`
+  keys. A hardcoded list is wrong for every operator outside that category, and
+  it was hardcoded to five Games sub-genres once. Empty is a real answer: a
+  fresh deploy has looked nothing up yet, and under
+  `COLLECTION_MODE=credentialed` that lookup runs from the Actions runner, so
+  the column stays null for a while. The Ads pull is then skipped and only the
+  storefront-wide chart (`genreId: null`) runs, because guessing a category
+  would write popularity for terms nobody tracks.
 - **The genre table has to cover every category, or the derivation dead-ends.**
   `buildAdsTask` resolves `primary_genre_id` through a `SELECT ... FROM genre`,
   so an unseeded genre yields no rows, no Ads category, and a popularity table
@@ -194,20 +194,19 @@ paths:
   pass, 50 pairs cost 1,057 rows: 50 `ranking`, 512 `rank_entry`, 225 `app`, 270
   `app_metadata_version`, so ~21 a pair with every app and metadata row new, and
   far less once those stop changing. That puts the write ceiling near 4,700
-  crawls a day, well past what one 45-minute Actions run can fetch (~100 pairs
-  at the observed 2.6 units/min). Guard writes anyway: the guards are what keep
-  steady state near 1 row a pair instead of 21, and `docs/limits.md` carries the
-  arithmetic. Whether a skipped write is free depends on the table, and it is
-  worth knowing which: measured against remote D1, a conflicting upsert whose
-  `WHERE` skips costs **0** rows-written on a natural-key table (`storefront`)
-  and **1** on an `AUTOINCREMENT` one (`seed_term`, `keyword`,
-  `app_metadata_version`), because SQLite touches `sqlite_sequence` regardless.
-  A conflicting `INSERT OR IGNORE` behaves the same way. So on autoincrement
-  tables the guard has to be a _read_ before the statement, not a `WHERE` inside
-  it. `crawl.ts` reads the stored content hashes once per pair rather than
-  attempting eleven ignored inserts, and `pulls.ts` reuses the lookup the
-  metadata-burst check was already doing. Before re-running anything in bulk,
-  check what is already due:
+  crawls a day, well past the 500 pairs one Actions run is allowed. Guard writes
+  anyway: the guards are what keep steady state near 1 row a pair instead of 21,
+  and `docs/limits.md` carries the arithmetic. Whether a skipped write is free
+  depends on the table, and it is worth knowing which: measured against remote
+  D1, a conflicting upsert whose `WHERE` skips costs **0** rows-written on a
+  natural-key table (`storefront`) and **1** on an `AUTOINCREMENT` one
+  (`seed_term`, `keyword`, `app_metadata_version`), because SQLite touches
+  `sqlite_sequence` regardless. A conflicting `INSERT OR IGNORE` behaves the
+  same way. So on autoincrement tables the guard has to be a _read_ before the
+  statement, not a `WHERE` inside it. `crawl.ts` reads the stored content hashes
+  once per pair rather than attempting eleven ignored inserts, and `pulls.ts`
+  reuses the lookup the metadata-burst check was already doing. Before
+  re-running anything in bulk, check what is already due:
   `SELECT SUM(next_due_at <= strftime('%s','now')*1000) FROM crawl_pair WHERE ref_count > 0`.
 - `job=ads` verifies by default and writes nothing: it fetches, archives to R2,
   and stops. `?write=1` opts into the full pull. The archive already proves the

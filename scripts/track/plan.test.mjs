@@ -944,3 +944,70 @@ test("warns when two languages send one storefront the same search", () => {
 	// The term itself stays out of the output.
 	assert.ok(!warnings[0].includes("terme un"));
 });
+
+const LISTED = {
+	appId: 42,
+	keywords: ["radar"],
+	language: "fr",
+	name: "App",
+	storefronts: ["fr"],
+};
+
+test("an app dropped from the file is reported, and prune stops collecting it", () => {
+	const state = {
+		...EMPTY,
+		trackedApps: [
+			{ app_id: 42, user_id: "op" },
+			{ app_id: 43, user_id: "op" },
+			// A user the file does not name is never touched.
+			{ app_id: 44, user_id: "someone-else" },
+		],
+	};
+	const plain = planChanges({ op: LISTED }, state);
+	assert.equal(plain.warnings.filter((w) => w.includes("--prune")).length, 1);
+	assert.match(plain.warnings.join("\n"), /op, app 43/u);
+	assert.ok(!plain.statements.some((s) => s.startsWith("DELETE")));
+
+	const pruned = planChanges({ op: LISTED }, state, { prune: true });
+	assert.deepEqual(
+		pruned.statements.filter((s) => s.startsWith("DELETE FROM tracked_app")),
+		["DELETE FROM tracked_app WHERE user_id = 'op' AND app_id = 43;"]
+	);
+	assert.equal(pruned.summary.appsRemoved, 1);
+});
+
+test("pulling recognises an app whose id the file writes as a string", () => {
+	const file = { op: { ...LISTED, appId: "42" } };
+	const { added } = pullConfig(file, {
+		...EMPTY,
+		apps: [{ current_name: "App", id: 42 }],
+		trackedKeywords: [
+			{
+				app_id: 42,
+				keyword_id: 1,
+				language: "fr",
+				normalized: "radar",
+				text: "radar",
+				user_id: "op",
+			},
+		],
+		trackedStorefronts: [
+			{
+				app_id: 42,
+				language: "fr",
+				locale_code: "fr-FR",
+				normalized: "radar",
+				storefront_code: "fr",
+				user_id: "op",
+			},
+		],
+	});
+	assert.equal(added, 0);
+});
+
+test("an entry without a name is refused, not stored as 'undefined'", () => {
+	const { name: _name, ...nameless } = LISTED;
+	const { errors, statements } = planChanges({ op: nameless }, EMPTY);
+	assert.deepEqual(errors, ["op, app 1: name is missing"]);
+	assert.deepEqual(statements, []);
+});

@@ -8,10 +8,10 @@ Cloudflare and GitHub.
 ```sh
 pnpm install
 
-npx wrangler d1 create apprank
-npx wrangler r2 bucket create apprank-archive
-npx wrangler r2 bucket lifecycle add apprank-archive expire-verbatim "verbatim/" --expire-days 21
-npx wrangler r2 bucket lifecycle add apprank-archive expire-staging "staging/" --expire-days 7
+pnpm --filter collector exec wrangler d1 create apprank
+pnpm --filter collector exec wrangler r2 bucket create apprank-archive
+pnpm --filter collector exec wrangler r2 bucket lifecycle add apprank-archive expire-verbatim "verbatim/" --expire-days 21
+pnpm --filter collector exec wrangler r2 bucket lifecycle add apprank-archive expire-staging "staging/" --expire-days 7
 ```
 
 ## Point the deployment at them

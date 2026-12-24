@@ -174,6 +174,7 @@ if (statements.length === 0) {
 console.log(
 	[
 		`apps:            ${summary.apps}`,
+		`apps removed:    ${summary.appsRemoved}`,
 		`keywords added:  ${summary.keywordsAdded}`,
 		`tracks added:    ${summary.tracksAdded}`,
 		`tracks removed:  ${summary.tracksRemoved}`,

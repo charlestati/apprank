@@ -37,6 +37,8 @@ skills-lock.json
 tracked.local.json
 tracked.local.sql
 packages/core/seeds/local/
+# `pnpm rebuild:d1` output: the by-name popularity rows name every tracked term
+rebuild*.sql
 
 # Editors and OS
 .idea/

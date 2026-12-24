@@ -185,10 +185,11 @@ are skipped, so that annotated example can be copied as-is.
 
 The dashboard picks the app with a switcher in the topbar, shown only when the
 operator tracks more than one, because a select with a single option is a
-control that cannot do anything. The choice persists in `localStorage` under
-`apprank.app`, falls back to the first tracked app when the stored id is no
-longer tracked, and returns to the report when switched from a pair detail,
-since that route addresses one pair of the app being left behind.
+control that cannot do anything. The choice persists in the `user_preference`
+table, with `localStorage` (`apprank.app`) as a cache in front, falls back to
+the first tracked app when the stored id is no longer tracked, and returns to
+the report when switched from a pair detail, since that route addresses one pair
+of the app being left behind.
 
 The planner is pure and tested (`pnpm test:scripts`); the two rules worth not
 breaking are that an unchanged config emits **no** statements (D1 charges for a
